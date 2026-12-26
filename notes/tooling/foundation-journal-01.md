@@ -114,6 +114,8 @@ tooling set-up.
   looks and where its parts sit may.
 - **21. Every colour, font, radius, spacing and motion value lives in one theme module.** The client's brand is not
   known yet, and applying it should then change one file.
+  - **AMENDED by decision FND.D25:** A rebrand changes the theme module and the files in the assets folder: fonts,
+    loading image and tab icon.
 - **22. The audit of 84b0159..f6aa395 found no way to lose data, and its fixes go on top of the new styling.** The
   styling rewrites the same page and tests, so fixing them twice would only make conflicts. Outstanding from it:
   - A request that fails unexpectedly after a reconnect must still serve the reload that the reconnect asked for.
@@ -128,6 +130,9 @@ tooling set-up.
   delegate while the design was in progress.
 - **24. The frontend holds one HTTP client for the life of the server process,** opened and closed with it, and shared
   by every session because it carries no session state. It goes in with the fixes in FND.D22.
+- **25. The page shows its own loading image and tab icon, never Flet's.** Flet's logo filled the screen while the page
+  loaded in the lead's first Chrome check. Both are drawn from the page's own design and claim no brand, and they sit in
+  the assets folder beside the fonts.
 
 ## Findings
 
