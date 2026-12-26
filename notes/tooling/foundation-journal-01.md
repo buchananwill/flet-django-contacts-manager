@@ -41,22 +41,44 @@ tooling set-up.
 - Run `sporran.py` from the sibling checkout, `../agentic-sporran`. It syncs only from a clean commit.
 - After changing `notes.areas` in `.claude/sporran.json`, run `sporran.py sync .`, because `notes/_schema.md` lists the
   areas.
+- **At the close of session 1, on 2026-12-26:** the plain page is on `feature/repo-foundation`, and its last code
+  commit, f6aa395, passed 53 backend and 117 frontend tests. The restyled page is on `feature/contacts-styling` at
+  6ab7fcf, where the frontend's 151 tests passed by its author's account only. Nothing is pushed, because there is no
+  remote, and `main` holds only the harness.
+- To run the restyled page, check out `feature/contacts-styling` and follow README.md. That branch is held by a worktree
+  in session 1's temporary folder, so first stop the preview servers on ports 8002 and 8552, then run
+  `git worktree list` and `git worktree remove <path>`. If the folder has already gone, run `git worktree prune`.
+- The container holds three databases: `contacts` for the app, `contacts_design` with about 38 fictional contacts for
+  demonstrations, and `contacts_fixes`, which is empty. `DATABASE_NAME` chooses between them.
+- `Saved/` is git-ignored and exists only on this machine. It holds the review reports, the verification logs, and the
+  restyled page's screenshots in `Saved/Design/`.
+- A Flet page is drawn on a canvas. Judge it from screenshots, open a new tab to see new code, and expect the
+  accessibility tree to lag the screen.
 
 ## 4. Next work
 
-1. Get the user's verdict on the restyled page, which runs on port 8552 from `feature/contacts-styling`.
-2. Have that branch's reviews answered together with the fixes in FND.D22 and FND.D24, then verify it, audit it, and
-   merge it into the arc's branch.
-3. Ask the user before merging into `main`.
+1. Harden the restyled page on `feature/contacts-styling`. The attempt in session 1 was stopped before it changed a
+   file, so this starts from 6ab7fcf. Answer the two reports in `Saved/Reviews/feature-contacts-styling/`, under the
+   rulings FND.D26, FND.D27 and FND.D28, and deliver FND.D22, FND.D24 and FND.D25. In the correctness report, F5, F9 and
+   F18 are upheld, F2, F3 and F19 are upheld if they reproduce in the browser, and F20 is declined. In the shape report,
+   F9 is upheld.
+2. Verify the result, audit f6aa395 to its head, check it in Chrome, and merge it into `feature/repo-foundation`.
+3. Ask the user before merging into `main`, and set the tracer bullet spec to `completed` with its `verified_by` in that
+   merge.
 4. Draft the first Python, Django and Flet rules from the reviewed code.
 5. Specify login, which must exist before anyone off this machine can use the app.
 
 ## 5. Open items
 
-1. **Login must close the cross-site write gap** (FND.D12).
-2. **The deployment spec must give the application its own least-privilege database role** (FND.D16).
+1. **The user's verdict on the restyled page** is still to come. They have been shown it, and it follows the direction
+   in FND.D23.
+2. **An A to Z strip in the page's colours that jumps to a letter,** proposed by the styling delegate, is with the user.
 3. **Whether a delete is refused when the contact has changed since it was shown** is with the user.
-4. **The audit fixes listed in FND.D22** must be made, and the result audited, before the branch merges.
+4. **The client's name, brand and trade, and when and on what screen the user presents,** are not known.
+5. **Four helper servers of the styling delegate were left running,** on ports 8012, 8013 and 8553 to 8555. A permission
+   check refused to stop them, and the user has not yet said whether to.
+6. **Login must close the cross-site write gap** (FND.D12).
+7. **The deployment spec must give the application its own least-privilege database role** (FND.D16).
 
 ## Decisions
 
