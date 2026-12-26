@@ -2,7 +2,7 @@
 title: "Contacts Tracer Bullet: Fixed Design Decisions"
 type: decision-spec
 area: contacts
-status: proposed
+status: implementing
 date: 2026-12-26
 ---
 

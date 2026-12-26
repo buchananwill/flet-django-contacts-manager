@@ -44,13 +44,13 @@ tooling set-up.
 
 ## 4. Next work
 
-1. Get the user's approval of the tracer bullet spec.
-2. Delegate its implementation, then review, verify and check it in Chrome.
-3. Draft the first Python, Django and Flet rules from the reviewed code.
+1. Review the backend and frontend drafts, have them revised, then verify and check them in Chrome.
+2. Draft the first Python, Django and Flet rules from the reviewed code.
+3. Specify login, which must exist before anyone off this machine can use the app.
 
 ## 5. Open items
 
-1. **The tracer bullet spec awaits approval,** including the shared list without login and Postgres in Docker.
+None.
 
 ## Decisions
 
@@ -69,6 +69,16 @@ tooling set-up.
 - **7. The user, 2026-12-26: There is no GitHub remote for now.**
 - **8. The user, 2026-12-26: This session aims to boot a skeleton:** a database schema, a Django backend and a dev
   server open in Chrome with minimal but correct CRUD. This widens the charter's first expectation of set-up only.
+- **9. The user, 2026-12-26: The contacts tracer bullet spec is approved,** with one shared contact list and Postgres 16
+  in Docker on port 5433. The user started Docker Desktop and permits its use.
+- **10. The environment variables are fixed before the work is split:** `DATABASE_HOST`, `DATABASE_PORT`,
+  `DATABASE_NAME`, `DATABASE_USER`, `DATABASE_PASSWORD`, `DJANGO_SECRET_KEY`, `DJANGO_DEBUG` and `API_BASE_URL`. Each
+  process loads a root `.env` with python-dotenv at its entry point, and a variable already set wins. The backend and
+  frontend both rely on these names.
+- **11. Two Sonnet implementers build the tracer bullet in parallel, one for the backend and one for the frontend.** The
+  spec's HTTP contract is the seam between them. The backend implementer owns the shared root files, and the lead
+  commits, so neither touches the other's files or the git index. No Python team is defined (FND.F1), so the arc-lead
+  model defaults apply.
 
 ## Findings
 
