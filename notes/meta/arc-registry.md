@@ -14,3 +14,4 @@ journal opens.
 
 | Code | Slug | Directory | Claimed | Status |
 |---|---|---|---|---|
+| FND | foundation | tooling | 2026-12-26 | active |
