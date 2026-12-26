@@ -53,6 +53,7 @@ tooling set-up.
 1. **Login must close the cross-site write gap** (FND.D12).
 2. **The deployment spec must give the application its own least-privilege database role** (FND.D16).
 3. **Whether a delete is refused when the contact has changed since it was shown** is with the user.
+4. **The audit fixes listed in FND.D22** must be made, and the result audited, before the branch merges.
 
 ## Decisions
 
@@ -110,6 +111,13 @@ tooling set-up.
   looks and where its parts sit may.
 - **21. Every colour, font, radius, spacing and motion value lives in one theme module.** The client's brand is not
   known yet, and applying it should then change one file.
+- **22. The audit of 84b0159..f6aa395 found no way to lose data, and its fixes go on top of the new styling.** The
+  styling rewrites the same page and tests, so fixing them twice would only make conflicts. Outstanding from it:
+  - A request that fails unexpectedly after a reconnect must still serve the reload that the reconnect asked for.
+  - The tests must cover a retry after a listed page fails, each row's email and phone line, and prompts and messages as
+    the browser holds them. The simulated browser must reject a patch to a path it was never sent.
+  - The API's 409 text must follow FND.D17 and stop saying that someone else made the change.
+  - The styling delegate has the remaining one: a dialog must be locked while a request runs.
 
 ## Findings
 
