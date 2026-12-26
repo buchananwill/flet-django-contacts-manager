@@ -50,7 +50,7 @@ tooling set-up.
 
 ## 5. Open items
 
-None.
+1. **Login must close the cross-site write gap** (FND.D12).
 
 ## Decisions
 
@@ -79,6 +79,11 @@ None.
   spec's HTTP contract is the seam between them. The backend implementer owns the shared root files, and the lead
   commits, so neither touches the other's files or the git index. No Python team is defined (FND.F1), so the arc-lead
   model defaults apply.
+- **12. A cross-site page's ability to post to the local API is accepted until login exists.** The API has no
+  authentication, so a page open in the same browser could create a contact on `127.0.0.1:8000`. The login spec must
+  settle it.
+- **13. The whole test suite needs a root `.env`,** the frontend tests included, because the Django settings have no
+  fallbacks. One set-up step is cheaper than defaults that could hide a missing credential.
 
 ## Findings
 

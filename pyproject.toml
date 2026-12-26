@@ -1,0 +1,28 @@
+# No [project] table: nothing here is built or installed as a package. `pip install --group dev` installs everything.
+[dependency-groups]
+app = [
+    "django==6.1.4",
+    "django-ninja==1.8.0",
+    "flet[web]==1.2.0",
+    "httpx==0.29.0",
+    "psycopg[binary]==3.3.11",
+    "pydantic==2.14.4",
+    "python-dotenv==1.2.5",
+    "uvicorn==0.58.0",
+]
+dev = [
+    { include-group = "app" },
+    "pytest==9.2.0",
+    "pytest-django==4.14.0",
+    "ruff==0.17.8",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "backend"]
+addopts = "--import-mode=importlib"
+DJANGO_SETTINGS_MODULE = "config.settings"
+
+[tool.ruff]
+target-version = "py314"
+extend-exclude = [".claude"]
