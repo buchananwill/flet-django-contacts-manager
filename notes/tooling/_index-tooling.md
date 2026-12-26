@@ -7,3 +7,5 @@ date: 2026-12-26
 ---
 
 # Tooling
+
+- [Foundation session 1 journal](./foundation-journal-01.md): the head of the `FND` arc.
