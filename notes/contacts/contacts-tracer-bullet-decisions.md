@@ -99,7 +99,8 @@ DELETE /api/contacts/{id}   -> 204 | 404
 15. Creating and editing use the same form, and deleting asks for **confirmation** naming the contact.
 16. The page shows distinct **loading, empty and failed** states, and a failed load offers a retry.
 17. A refused save **keeps what the user typed** and shows the reason beside the form.
-18. After a 409 the page says that someone else changed the contact and offers to load the current values.
+18. After a 409 the page says that the contact **has changed since it was opened** and offers to load the current values
+    (amended by FND.D17, which removes the claim that someone else changed it).
 19. When the total exceeds the items shown, the page says so.
 20. HTTP calls are **asynchronous** with a timeout, so one slow request does not freeze other users' sessions.
 

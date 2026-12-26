@@ -94,6 +94,12 @@ tooling set-up.
 - **16. The development database uses its container's superuser; a least-privilege login role belongs to the deployment
   spec.** The database listens only on 127.0.0.1 and holds no real data, and the test run needs the right to create a
   database. This upholds the backend implementer's objection to a review finding.
+- **17. The page says that a contact has changed or been deleted since it was opened, never by whom.** Naming someone
+  else is wrong when the change was the user's own unanswered request, and the code that guessed at this was wrong in
+  three further ways. The guess is removed, and with it the page's memory of an unanswered update. This amends decision
+  18 of the tracer bullet spec, which the user approved with the words "someone else".
+- **18. The list is brought up to date after a conflict and whenever the browser reconnects, and a reload keeps the
+  user's place.** The rows stay on screen while new ones load, so the page does not jump to the top.
 
 ## Findings
 
@@ -111,3 +117,9 @@ tooling set-up.
   query against the development container, 2026-12-26) A test of case-insensitive ordering proves nothing unless it uses
   names that differ only in case, such as `Bob` created before `bob`: `lower(name), id` keeps creation order, and plain
   `name` puts `bob` first.
+- **F6. Refreshing the browser reattaches it to its existing Flet session, so the page shows its old state.** (the
+  lead's Chrome check of 84b0159, 2026-12-26) The session's start function does not run again. `page.on_connect` fires
+  on a reconnect.
+- **F7. Icon buttons inside a Flet `ListTile` reach the browser's accessibility tree without names.** (the lead's Chrome
+  check of 84b0159, 2026-12-26) The tile merges its text and one tooltip into a single group label, so a screen reader
+  announces two unnamed buttons.

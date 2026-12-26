@@ -9,7 +9,7 @@ __pycache__/
 
 # Harness working state
 .claude/journal-arc.txt
-Saved/Reviews/
+Saved/
 
 # Editors
 .idea/
