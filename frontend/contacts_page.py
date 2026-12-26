@@ -29,13 +29,12 @@ LOADING = "Loading contacts…"
 LOAD_FAILED = "Could not load contacts."
 NO_CONTACTS = "No contacts yet."
 TRUNCATED = "Showing {shown} of {total} contacts."
-CHANGED = "Someone else changed this contact."
-OWN_CHANGE_MADE = "Your earlier change had been made. Save again to apply what you typed."
+CHANGED = "This contact has changed since it was opened."
 DELETED_ON_SAVE = (
-    "Someone else has deleted this contact. What you typed is still here; "
+    "This contact has been deleted since it was opened. What you typed is still here; "
     "save to add it as a new contact."
 )
-ALREADY_DELETED = "Someone else had already deleted {name}."
+ALREADY_DELETED = "{name} has already been deleted."
 NO_UNDO = "This cannot be undone."
 NOT_SHOWN = "This contact is not among those shown, so its current values cannot be loaded."
 REFUSED = "The server refused these details."
@@ -66,14 +65,30 @@ def describe_unknown_write(error: OutcomeUnknown) -> str:
     return f"{describe(error)} {MAY_HAVE_BEEN_MADE}"
 
 
+def _row_button(
+    icon: ft.IconData, action: str, contact: Contact, on_click: Callable[[], object]
+) -> ft.IconButton:
+    # Names may repeat, so the label carries everything that tells contacts apart.
+    identity = ", ".join(value for value in (contact.name, contact.email, contact.phone) if value)
+    # A ListTile gives its buttons no names. The icon's label is inside the button, so it names
+    # it; the tooltip is outside, where it would join the tile's label instead.
+    return ft.IconButton(
+        ft.Icon(icon, semantics_label=f"{action} {identity}"),
+        tooltip=ft.Tooltip(message=action, exclude_from_semantics=True),
+        on_click=on_click,
+    )
+
+
 class ContactsPage:
     def __init__(self, page: ft.Page, api: ContactsApi) -> None:
         self._page = page
         self._api = api
         self._busy = False
         self._editing: Contact | None = None
-        # An update of the edited contact that got no answer, so may have been made.
-        self._unanswered: ContactDraft | None = None
+        # Whether the last load succeeded, so a reload has something to leave on screen.
+        self._listed = False
+        # Set by a reconnect, and cleared by the next request for the list.
+        self._list_stale = False
         self._dialog: ft.AlertDialog | None = None
 
         self.heading = ft.Text(theme_style=ft.TextThemeStyle.TITLE_LARGE)
@@ -90,6 +105,7 @@ class ContactsPage:
             "Load current values",
             on_click=partial(self._exclusively, self._load_current),
             visible=False,
+            align=ft.Alignment.CENTER_LEFT,
         )
         self.save_button = ft.FilledButton(on_click=save)
         self.cancel_button = ft.TextButton("Cancel", on_click=partial(self._open_form, None))
@@ -118,7 +134,13 @@ class ContactsPage:
     async def start(self) -> None:
         self._page.title = "Contacts"
         self._page.scroll = ft.ScrollMode.AUTO
+        # Flet calls this when a browser comes back to the session, not when it first opens it.
+        self._page.on_connect = self._reconnected
         self._page.add(ft.SafeArea(content=self.root))
+        await self._exclusively(self._reload)
+
+    async def _reconnected(self) -> None:
+        self._list_stale = True
         await self._exclusively(self._reload)
 
     async def _exclusively(self, action: Callable[[], Awaitable[object]]) -> None:
@@ -131,6 +153,9 @@ class ContactsPage:
         self._page.update()
         try:
             await action()
+            # A reconnect that found this request in progress is served after it.
+            while self._list_stale:
+                await self._reload()
         finally:
             self._busy = False
             self.root.disabled = False
@@ -138,7 +163,6 @@ class ContactsPage:
 
     def _set_editing(self, contact: Contact | None) -> None:
         self._editing = contact
-        self._unanswered = None
         self.heading.value = "New contact" if contact is None else "Edit contact"
         self.save_button.content = "Add contact" if contact is None else "Save"
         self.cancel_button.visible = contact is not None
@@ -181,44 +205,17 @@ class ContactsPage:
             else:
                 await self._api.update_contact(editing.id, editing.version, draft)
         except Conflict:
-            listing = None if self._unanswered is None else await self._reload()
-            if listing is not None and self._adopt_unanswered(listing):
-                self._show_notice(OWN_CHANGE_MADE)
-            else:
-                self._show_notice(CHANGED, offer_current=True)
-            return
+            self._show_notice(CHANGED, offer_current=True)
         except NotFound:
             self._deleted_while_editing()
         except OutcomeUnknown as error:
-            if editing is not None:
-                self._unanswered = draft
             self._show_notice(describe_unknown_write(error))
         except ApiError as error:
             self._show_notice(describe(error))
             return
         else:
             self._fill_form(None)
-        listing = await self._reload()
-        if listing is not None:
-            self._adopt_unanswered(listing)
-
-    def _adopt_unanswered(self, listing: ContactList) -> bool:
-        """Take the new version if the list shows that the unanswered update was made."""
-        sent, editing = self._unanswered, self._editing
-        if sent is None or editing is None:
-            return False
-        # The server trims each value and raises the version by one.
-        made = Contact(
-            id=editing.id,
-            name=sent.name.strip(),
-            email=sent.email.strip(),
-            phone=sent.phone.strip(),
-            version=editing.version + 1,
-        )
-        if made not in listing.items:
-            return False
-        self._set_editing(made)
-        return True
+        await self._reload()
 
     def _deleted_while_editing(self) -> None:
         """Keep what was typed, as a new contact."""
@@ -242,11 +239,15 @@ class ContactsPage:
             self._deleted_while_editing()
 
     async def _reload(self) -> ContactList | None:
-        self.list_area.controls = [ft.ProgressRing(), ft.Text(LOADING)]
-        self._page.update()
+        self._list_stale = False
+        # Rows already shown stay while new ones load, so the page does not jump to the top.
+        if not self._listed:
+            self.list_area.controls = [ft.ProgressRing(), ft.Text(LOADING)]
+            self._page.update()
         try:
             listing = await self._api.list_contacts()
         except ApiError as error:
+            self._listed = False
             self.list_area.controls = [
                 ft.Text(f"{LOAD_FAILED} {describe(error)}", color=ft.Colors.ERROR),
                 ft.FilledButton("Retry", on_click=partial(self._exclusively, self._reload)),
@@ -259,6 +260,7 @@ class ContactsPage:
             shown = TRUNCATED.format(shown=len(listing.items), total=listing.total)
             rows.insert(0, ft.Text(shown))
         self.list_area.controls = rows
+        self._listed = True
         return listing
 
     def _row(self, contact: Contact) -> ft.ListTile:
@@ -268,13 +270,9 @@ class ContactsPage:
             subtitle=ft.Text(details) if details else None,
             trailing=ft.Row(
                 [
-                    ft.IconButton(
-                        ft.Icons.EDIT, tooltip="Edit", on_click=partial(self._edit, contact)
-                    ),
-                    ft.IconButton(
-                        ft.Icons.DELETE,
-                        tooltip="Delete",
-                        on_click=partial(self._ask_delete, contact),
+                    _row_button(ft.Icons.EDIT, "Edit", contact, partial(self._edit, contact)),
+                    _row_button(
+                        ft.Icons.DELETE, "Delete", contact, partial(self._ask_delete, contact)
                     ),
                 ],
                 tight=True,
