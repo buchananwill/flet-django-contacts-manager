@@ -120,6 +120,9 @@ tooling set-up.
   - The styling delegate has the remaining one: a dialog must be locked while a request runs.
   - **AMENDED:** Also outstanding: with the reconnect handler removed, test_rows_stay_on_screen_while_new_ones_load
     waits for ever instead of failing, so every wait in the page tests needs a time limit.
+- **23. The user, 2026-12-26: The styling evokes a traditional, perhaps nostalgic, palette: modern ease and robustness
+  with a classic aesthetic.** This is what the user expects the client to appreciate, and it was relayed to the styling
+  delegate while the design was in progress.
 
 ## Findings
 
