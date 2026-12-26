@@ -44,15 +44,19 @@ tooling set-up.
 
 ## 4. Next work
 
-1. Review the backend and frontend drafts, have them revised, then verify and check them in Chrome.
-2. Draft the first Python, Django and Flet rules from the reviewed code.
-3. Specify login, which must exist before anyone off this machine can use the app.
+1. Get the user's verdict on the restyled page, which runs on port 8552 from `feature/contacts-styling`.
+2. Have that branch's reviews answered together with the fixes in FND.D22 and FND.D24, then verify it, audit it, and
+   merge it into the arc's branch.
+3. Ask the user before merging into `main`.
+4. Draft the first Python, Django and Flet rules from the reviewed code.
+5. Specify login, which must exist before anyone off this machine can use the app.
 
 ## 5. Open items
 
 1. **Login must close the cross-site write gap** (FND.D12).
 2. **The deployment spec must give the application its own least-privilege database role** (FND.D16).
 3. **Whether a delete is refused when the contact has changed since it was shown** is with the user.
+4. **The audit fixes listed in FND.D22** must be made, and the result audited, before the branch merges.
 
 ## Decisions
 
@@ -110,6 +114,34 @@ tooling set-up.
   looks and where its parts sit may.
 - **21. Every colour, font, radius, spacing and motion value lives in one theme module.** The client's brand is not
   known yet, and applying it should then change one file.
+  - **AMENDED by decision FND.D25:** A rebrand changes the theme module and the files in the assets folder: fonts,
+    loading image and tab icon.
+- **22. The audit of 84b0159..f6aa395 found no way to lose data, and its fixes go on top of the new styling.** The
+  styling rewrites the same page and tests, so fixing them twice would only make conflicts. Outstanding from it:
+  - A request that fails unexpectedly after a reconnect must still serve the reload that the reconnect asked for.
+  - The tests must cover a retry after a listed page fails, each row's email and phone line, and prompts and messages as
+    the browser holds them. The simulated browser must reject a patch to a path it was never sent.
+  - The API's 409 text must follow FND.D17 and stop saying that someone else made the change.
+  - The styling delegate has the remaining one: a dialog must be locked while a request runs.
+  - **AMENDED:** Also outstanding: with the reconnect handler removed, test_rows_stay_on_screen_while_new_ones_load
+    waits for ever instead of failing, so every wait in the page tests needs a time limit.
+- **23. The user, 2026-12-26: The styling evokes a traditional, perhaps nostalgic, palette: modern ease and robustness
+  with a classic aesthetic.** This is what the user expects the client to appreciate, and it was relayed to the styling
+  delegate while the design was in progress.
+- **24. The frontend holds one HTTP client for the life of the server process,** opened and closed with it, and shared
+  by every session because it carries no session state. It goes in with the fixes in FND.D22.
+- **25. The page shows its own loading image and tab icon, never Flet's.** Flet's logo filled the screen while the page
+  loaded in the lead's first Chrome check. Both are drawn from the page's own design and claim no brand, and they sit in
+  the assets folder beside the fonts.
+- **26. Each letter heads one group in the list.** The page files a name as the database sorts it (FND.F10): by its
+  first letter or digit, with accents and stroked or joined Latin letters filed under their base letter. The page never
+  reorders what the API returns.
+- **27. With the form open, the keyboard moves through the whole form before it reaches the contacts, and still reaches
+  them.** The page heading and `New contact` come before the contacts in reading order. When the form closes, focus goes
+  to a control that is still usable.
+- **28. The restyle's short success messages and its capitalising of words on a phone keyboard are kept.** The form now
+  closes on a save, so without a message the user would not see that it worked. This allows two small additions beyond
+  FND.D20.
 
 ## Findings
 
@@ -138,3 +170,11 @@ tooling set-up.
   that is down, and a failed load followed by Retry were each performed, and the rows were checked through the API or in
   Postgres. The edits, the refused input and the stopped server were last performed on 84b0159; the refresh, delete,
   conflict and Retry on f6aa395.
+- **F9. Building an `httpx.AsyncClient` takes about 500 ms here, and the page builds one for every request.** (the
+  lead's timing of 8 calls of each kind on this machine, 2026-12-26) A list request took a median of 577 ms with a new
+  client, 38 ms with a new client and no TLS set-up, and 34 ms on a shared client. The building is synchronous, so it
+  stops every session on the server, against decision 20 of the tracer bullet spec.
+- **F10. The database sorts names by their first letter or digit, looking past punctuation, and sorts `Ø`, `Æ` and `Ł`
+  among O, A and L.** (queries against the development container, 2026-12-26) `(Amy)` falls between `Adams` and `Avery`,
+  `@home` between `Hill` and `Hyde`, and `Ørsted` between `Oates` and `Ozu`. `Þór`, Cyrillic and Chinese names fall
+  after Z.
