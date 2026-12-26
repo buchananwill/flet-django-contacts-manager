@@ -1,0 +1,29 @@
+{
+  "source": "cdeaaad2a82c9913abf0a8c2e11ac363d5860747",
+  "files": {
+    ".claude/agents/postgres-safety-correctness-reviewer.md": "0c7483aedde2567b07351441e297b89cd220f0a988e1ef99eac0254fe6b1588d",
+    ".claude/hooks/check-notes-schema.py": "0eb867c747f8d2cebc7b219b39050809a1d3a396f8c0723cde4258818f648fc1",
+    ".claude/rules/working-style.md": "18eb84c82a1b2b034aae0dd693c8cec052f09825d00e47cdda0cd40557de6299",
+    ".claude/scripts/get_frontmatters.py": "c0f7f78bd19dc64a374c8d6c193477a17cf2e988575c0d467f4bcff67029c4a5",
+    ".claude/scripts/journal.py": "cd7fce8343f8e7f6e0fbff8189ec220ea9a1cb7cf46abda155ecbf082d4004c0",
+    ".claude/scripts/journal_format.py": "d0804bcd6cbda7975ac0eef16a6bc480f578b265c9569d5d5a2506d8e94be3ed",
+    ".claude/scripts/journal_migrate.py": "3d5b08a45e00c49ca3897032158100e06b267d425bc07064e408dcbd5b5b5048",
+    ".claude/scripts/journal_model.py": "b4a5bb95de571a310bd2573c62e9885c912fca3471dc22fefeee3c5d5cbd2790",
+    ".claude/scripts/journal_rules.py": "efebcc5d5aede14cfbdddb4b158ae76e99a2fb040b44c65bd413b2f35adb8f8c",
+    ".claude/scripts/notes_schema.py": "193edf09a79f95c88ed6988292c4a12381ea06490a581ddce8ce6f1654eba78b",
+    ".claude/scripts/review.py": "b752bc5b56654dafd7fbbf17bac8251016b99be87b6d3f743d45d78600757e71",
+    ".claude/scripts/sporran_config.py": "fdffd57e6965d01f75016c12910ebaeaa3ccd35e96ac9f4e5f75d5e696f455ff",
+    ".claude/skills/arc-lead/SKILL.md": "78ea75e8337f6b40ebd77f5921d530d2778fce6ac44ee45bcaf754e4642bcd3a",
+    ".claude/skills/journal/SKILL.md": "abce0f86c5360ebddc0b8ba8b5bce25edefcb55a63064a7125e0bce6f57c0fdc",
+    ".claude/skills/low-entropy-design/SKILL.md": "f1ff272d5d3840a255c5a2325a13dc1467227eee80d7785fb0403ca6ab388323",
+    ".claude/skills/notes-protocol/SKILL.md": "b89b0ea551e25d0abf8edbdc0111a6a66b1dae42349e4ac2bfed98fedd595f09",
+    ".claude/skills/planning-session/SKILL.md": "8279203b2b8de2cdc367cfdfb30214985f4dbb793def1890dab021489d9ff867",
+    ".claude/skills/planning-session/scripts/split_plan.py": "804b60f1909a165c095e6b7bc6470444f704f08cf5490cc1f2a83be2266e21d8",
+    ".claude/skills/postgres-safety/SKILL.md": "b1bc100f2bf548ffeaa66f7122baefc960b27e3621b0b6d8244bff66826766f2",
+    ".claude/skills/postgres-safety/references/pgtap.md": "3ee2056cc26f127e1ed5e9798f53fbf005d517699333e4f7a7cbf226afbd7d37",
+    ".claude/skills/postgres-safety/references/postgres.md": "cca540af8cbf28aea9d718d1cf9f49428c10c493d7f4a133ffa058e324b267fc",
+    ".claude/skills/review-format/SKILL.md": "32cbc562c43038c0f10165851eecbd52d30345bb82077ebc365801cef8bf293c",
+    ".claude/skills/spec-fidelity/SKILL.md": "a102a0edeab3fc06d45ff34e48e2ead0f341016f6469f6c21b105c8c18510bc7",
+    "notes/_schema.md": "03c2ad75d703ee3e7b6a5b55e443fe19a1c0c25a10501befaf61ac0a6de0a4b1"
+  }
+}

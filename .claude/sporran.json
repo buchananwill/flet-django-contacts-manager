@@ -1,0 +1,19 @@
+{
+  "packs": [
+    "core",
+    "postgres"
+  ],
+  "paths": {
+    "scripts": ".claude/scripts",
+    "notes": "notes"
+  },
+  "notes": {
+    "areas": [
+      "meta",
+      "tooling"
+    ],
+    "evidence_roots": [
+      "tests"
+    ]
+  }
+}

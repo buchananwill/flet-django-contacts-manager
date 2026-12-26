@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Local secrets and settings
+.env
+.claude/settings.local.json
+
+# Harness working state
+.claude/journal-arc.txt
+Saved/Reviews/
+
+# Editors
+.idea/
+.vscode/
