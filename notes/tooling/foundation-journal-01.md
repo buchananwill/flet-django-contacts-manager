@@ -44,9 +44,12 @@ tooling set-up.
 
 ## 4. Next work
 
-1. Review the backend and frontend drafts, have them revised, then verify and check them in Chrome.
-2. Draft the first Python, Django and Flet rules from the reviewed code.
-3. Specify login, which must exist before anyone off this machine can use the app.
+1. Get the user's verdict on the restyled page, which runs on port 8552 from `feature/contacts-styling`.
+2. Have that branch's reviews answered together with the fixes in FND.D22 and FND.D24, then verify it, audit it, and
+   merge it into the arc's branch.
+3. Ask the user before merging into `main`.
+4. Draft the first Python, Django and Flet rules from the reviewed code.
+5. Specify login, which must exist before anyone off this machine can use the app.
 
 ## 5. Open items
 
@@ -123,6 +126,8 @@ tooling set-up.
 - **23. The user, 2026-12-26: The styling evokes a traditional, perhaps nostalgic, palette: modern ease and robustness
   with a classic aesthetic.** This is what the user expects the client to appreciate, and it was relayed to the styling
   delegate while the design was in progress.
+- **24. The frontend holds one HTTP client for the life of the server process,** opened and closed with it, and shared
+  by every session because it carries no session state. It goes in with the fixes in FND.D22.
 
 ## Findings
 
@@ -151,3 +156,7 @@ tooling set-up.
   that is down, and a failed load followed by Retry were each performed, and the rows were checked through the API or in
   Postgres. The edits, the refused input and the stopped server were last performed on 84b0159; the refresh, delete,
   conflict and Retry on f6aa395.
+- **F9. Building an `httpx.AsyncClient` takes about 500 ms here, and the page builds one for every request.** (the
+  lead's timing of 8 calls of each kind on this machine, 2026-12-26) A list request took a median of 577 ms with a new
+  client, 38 ms with a new client and no TLS set-up, and 34 ms on a shared client. The building is synchronous, so it
+  stops every session on the server, against decision 20 of the tracer bullet spec.
