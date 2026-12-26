@@ -1,4 +1,5 @@
 from django.db import models
+from django.db.models.functions import Trim
 from django.db.models.lookups import Exact
 
 NAME_MAX_LENGTH = 200
@@ -17,12 +18,7 @@ class Contact(models.Model):
     class Meta:
         constraints = [
             models.CheckConstraint(
-                condition=~models.Q(
-                    Exact(
-                        models.Func("name", function="btrim", output_field=models.CharField()),
-                        "",
-                    )
-                ),
+                condition=~models.Q(Exact(Trim("name"), "")),
                 name="contact_name_not_blank",
             )
         ]

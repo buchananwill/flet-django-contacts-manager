@@ -1,17 +1,20 @@
 """HTTP client for the contacts API. Every failure is raised as an ApiError."""
 
 from dataclasses import asdict, dataclass
+from typing import Annotated
 
 import httpx
+from pydantic import Field, TypeAdapter
 
 TIMEOUT_SECONDS = 10.0
+CONTACTS_PATH = "/api/contacts"
 
 
 @dataclass(frozen=True)
 class ContactDraft:
-    name: str
-    email: str
-    phone: str
+    name: str = ""
+    email: str = ""
+    phone: str = ""
 
 
 @dataclass(frozen=True)
@@ -28,12 +31,24 @@ class ContactList:
     items: tuple[Contact, ...]
     total: int
 
+    @property
+    def is_truncated(self) -> bool:
+        return self.total > len(self.items)
+
 
 class ApiError(Exception):
     pass
 
 
-class TimedOut(ApiError):
+class OutcomeUnknown(ApiError):
+    """A write may have been made. Only a known refusal or an unsent request rules it out."""
+
+
+class TimedOut(OutcomeUnknown):
+    pass
+
+
+class ConnectionLost(OutcomeUnknown):
     pass
 
 
@@ -41,7 +56,7 @@ class Unreachable(ApiError):
     pass
 
 
-class UnexpectedResponse(ApiError):
+class UnexpectedResponse(OutcomeUnknown):
     pass
 
 
@@ -59,38 +74,35 @@ class Invalid(ApiError):
         self.fields = fields
 
 
-def _value[T](data: object, key: str, kind: type[T]) -> T:
-    value = data[key]
-    if type(value) is not kind:
-        raise TypeError(key)
-    return value
+@dataclass(frozen=True)
+class _Refusal:
+    loc: Annotated[tuple[str | int, ...], Field(min_length=1)]
 
 
-def _contact(data: object) -> Contact:
-    return Contact(
-        id=_value(data, "id", int),
-        name=_value(data, "name", str),
-        email=_value(data, "email", str),
-        phone=_value(data, "phone", str),
-        version=_value(data, "version", int),
-    )
+@dataclass(frozen=True)
+class _Refusals:
+    detail: tuple[_Refusal, ...]
 
 
-def _contact_list(data: object) -> ContactList:
-    items = tuple(_contact(item) for item in _value(data, "items", list))
-    return ContactList(items=items, total=_value(data, "total", int))
+_CONTACT = TypeAdapter(Contact)
+_CONTACT_LIST = TypeAdapter(ContactList)
+_REFUSALS = TypeAdapter(_Refusals)
 
 
-def _invalid(data: object) -> Invalid:
-    errors = _value(data, "detail", list)
-    return Invalid(tuple(str(_value(error, "loc", list)[-1]) for error in errors))
-
-
-def _parse(response: httpx.Response, parser):
+def _parse[T](response: httpx.Response, adapter: TypeAdapter[T]) -> T:
     try:
-        return parser(response.json())
-    except (ValueError, KeyError, IndexError, TypeError) as error:
+        return adapter.validate_json(response.content, strict=True)
+    except ValueError as error:
         raise UnexpectedResponse from error
+
+
+def _refused_fields(response: httpx.Response) -> tuple[str, ...]:
+    try:
+        errors = _parse(response, _REFUSALS).detail
+    except UnexpectedResponse:
+        # The status alone says nothing was written, so this is still a refusal.
+        return ()
+    return tuple(str(error.loc[-1]) for error in errors)
 
 
 class ContactsApi:
@@ -101,27 +113,27 @@ class ContactsApi:
         self._transport = transport
 
     async def list_contacts(self) -> ContactList:
-        response = await self._send("GET", "/api/contacts", expected=200)
-        return _parse(response, _contact_list)
+        response = await self._send("GET", CONTACTS_PATH, expected=200)
+        return _parse(response, _CONTACT_LIST)
 
     async def create_contact(self, draft: ContactDraft) -> Contact:
         response = await self._send(
-            "POST", "/api/contacts", expected=201, refusals=(422,), body=asdict(draft)
+            "POST", CONTACTS_PATH, expected=201, refusals=(422,), body=asdict(draft)
         )
-        return _parse(response, _contact)
+        return _parse(response, _CONTACT)
 
     async def update_contact(self, contact_id: int, version: int, draft: ContactDraft) -> Contact:
         response = await self._send(
             "PUT",
-            f"/api/contacts/{contact_id}",
+            f"{CONTACTS_PATH}/{contact_id}",
             expected=200,
             refusals=(404, 409, 422),
             body=asdict(draft) | {"version": version},
         )
-        return _parse(response, _contact)
+        return _parse(response, _CONTACT)
 
     async def delete_contact(self, contact_id: int) -> None:
-        await self._send("DELETE", f"/api/contacts/{contact_id}", expected=204, refusals=(404,))
+        await self._send("DELETE", f"{CONTACTS_PATH}/{contact_id}", expected=204, refusals=(404,))
 
     async def _send(
         self,
@@ -137,20 +149,30 @@ class ContactsApi:
                 base_url=self._base_url, transport=self._transport, timeout=TIMEOUT_SECONDS
             ) as client:
                 response = await client.request(method, path, json=body)
+        except (
+            # The request was never sent.
+            httpx.ConnectError,
+            httpx.ConnectTimeout,
+            httpx.PoolTimeout,
+            httpx.UnsupportedProtocol,
+        ) as error:
+            raise Unreachable from error
         except httpx.TimeoutException as error:
             raise TimedOut from error
         except httpx.TransportError as error:
-            raise Unreachable from error
+            raise ConnectionLost from error
         except httpx.HTTPError as error:
             raise UnexpectedResponse from error
 
         status = response.status_code
         if status == expected:
             return response
-        if status not in refusals:
-            raise UnexpectedResponse(status)
-        if status == 404:
-            raise NotFound
-        if status == 409:
-            raise Conflict
-        raise _parse(response, _invalid)
+        if status in refusals:
+            match status:
+                case 404:
+                    raise NotFound
+                case 409:
+                    raise Conflict
+                case 422:
+                    raise Invalid(_refused_fields(response))
+        raise UnexpectedResponse(status)

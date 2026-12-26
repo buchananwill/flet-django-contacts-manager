@@ -8,26 +8,35 @@ import flet as ft
 from frontend.api import (
     ApiError,
     Conflict,
+    ConnectionLost,
     Contact,
     ContactDraft,
     ContactList,
     ContactsApi,
     Invalid,
     NotFound,
+    OutcomeUnknown,
     TimedOut,
     Unreachable,
 )
 
 TIMED_OUT = "The server took too long to answer."
-TIMED_OUT_WRITE = f"{TIMED_OUT} Your change may or may not have been made; check the list."
+CONNECTION_LOST = "The connection was lost before the server answered."
+MAY_HAVE_BEEN_MADE = "Your change may or may not have been made; check the list."
 UNREACHABLE = "Could not reach the server."
 UNEXPECTED = "Something went wrong on the server."
+LOADING = "Loading contacts…"
 LOAD_FAILED = "Could not load contacts."
+NO_CONTACTS = "No contacts yet."
+TRUNCATED = "Showing {shown} of {total} contacts."
 CHANGED = "Someone else changed this contact."
+OWN_CHANGE_MADE = "Your earlier change had been made. Save again to apply what you typed."
 DELETED_ON_SAVE = (
     "Someone else has deleted this contact. What you typed is still here; "
     "save to add it as a new contact."
 )
+ALREADY_DELETED = "Someone else had already deleted {name}."
+NO_UNDO = "This cannot be undone."
 NOT_SHOWN = "This contact is not among those shown, so its current values cannot be loaded."
 REFUSED = "The server refused these details."
 FIELD_REFUSALS = {
@@ -35,6 +44,7 @@ FIELD_REFUSALS = {
     "email": "Enter a valid email address of at most 254 characters, or leave it empty.",
     "phone": "Enter a phone number of at most 40 characters, or leave it empty.",
 }
+DELETE_NOTICE_SECONDS = 10
 
 
 def describe(error: ApiError) -> str:
@@ -44,14 +54,16 @@ def describe(error: ApiError) -> str:
             return " ".join(known) or REFUSED
         case TimedOut():
             return TIMED_OUT
+        case ConnectionLost():
+            return CONNECTION_LOST
         case Unreachable():
             return UNREACHABLE
         case _:
             return UNEXPECTED
 
 
-def describe_write(error: ApiError) -> str:
-    return TIMED_OUT_WRITE if isinstance(error, TimedOut) else describe(error)
+def describe_unknown_write(error: OutcomeUnknown) -> str:
+    return f"{describe(error)} {MAY_HAVE_BEEN_MADE}"
 
 
 class ContactsPage:
@@ -60,22 +72,27 @@ class ContactsPage:
         self._api = api
         self._busy = False
         self._editing: Contact | None = None
+        # An update of the edited contact that got no answer, so may have been made.
+        self._unanswered: ContactDraft | None = None
         self._dialog: ft.AlertDialog | None = None
 
         self.heading = ft.Text(theme_style=ft.TextThemeStyle.TITLE_LARGE)
-        self.name_field = ft.TextField(label="Name", on_submit=self._save_clicked)
+        save = partial(self._exclusively, self._save)
+        self.name_field = ft.TextField(label="Name", on_submit=save)
         self.email_field = ft.TextField(
-            label="Email", keyboard_type=ft.KeyboardType.EMAIL, on_submit=self._save_clicked
+            label="Email", keyboard_type=ft.KeyboardType.EMAIL, on_submit=save
         )
         self.phone_field = ft.TextField(
-            label="Phone", keyboard_type=ft.KeyboardType.PHONE, on_submit=self._save_clicked
+            label="Phone", keyboard_type=ft.KeyboardType.PHONE, on_submit=save
         )
         self.notice = ft.Text(color=ft.Colors.ERROR, visible=False)
         self.load_current_button = ft.TextButton(
-            "Load current values", on_click=self._load_current_clicked, visible=False
+            "Load current values",
+            on_click=partial(self._exclusively, self._load_current),
+            visible=False,
         )
-        self.save_button = ft.FilledButton(on_click=self._save_clicked)
-        self.cancel_button = ft.TextButton("Cancel", on_click=self._cancel_clicked)
+        self.save_button = ft.FilledButton(on_click=save)
+        self.cancel_button = ft.TextButton("Cancel", on_click=partial(self._open_form, None))
         self.list_area = ft.Column()
         self._set_editing(None)
 
@@ -119,19 +136,19 @@ class ContactsPage:
             self.root.disabled = False
             self._page.update()
 
-    # Form
-
     def _set_editing(self, contact: Contact | None) -> None:
         self._editing = contact
+        self._unanswered = None
         self.heading.value = "New contact" if contact is None else "Edit contact"
         self.save_button.content = "Add contact" if contact is None else "Save"
         self.cancel_button.visible = contact is not None
 
     def _fill_form(self, contact: Contact | None) -> None:
         self._set_editing(contact)
-        self.name_field.value = "" if contact is None else contact.name
-        self.email_field.value = "" if contact is None else contact.email
-        self.phone_field.value = "" if contact is None else contact.phone
+        values = contact or ContactDraft()
+        self.name_field.value = values.name
+        self.email_field.value = values.email
+        self.phone_field.value = values.phone
 
     def _show_notice(self, message: str | None, *, offer_current: bool = False) -> None:
         self.notice.value = message or ""
@@ -145,11 +162,10 @@ class ContactsPage:
         self._show_notice(None)
         self._page.update()
 
-    def _cancel_clicked(self) -> None:
-        self._open_form(None)
-
-    async def _save_clicked(self) -> None:
-        await self._exclusively(self._save)
+    async def _edit(self, contact: Contact) -> None:
+        self._open_form(contact)
+        # The form is at the top, which may be far above the row that was clicked.
+        await self._page.scroll_to(offset=0, duration=0)
 
     async def _save(self) -> None:
         draft = ContactDraft(
@@ -165,22 +181,49 @@ class ContactsPage:
             else:
                 await self._api.update_contact(editing.id, editing.version, draft)
         except Conflict:
-            self._show_notice(CHANGED, offer_current=True)
+            listing = None if self._unanswered is None else await self._reload()
+            if listing is not None and self._adopt_unanswered(listing):
+                self._show_notice(OWN_CHANGE_MADE)
+            else:
+                self._show_notice(CHANGED, offer_current=True)
             return
         except NotFound:
-            self._set_editing(None)
-            self._show_notice(DELETED_ON_SAVE)
-        except TimedOut as error:
-            self._show_notice(describe_write(error))
+            self._deleted_while_editing()
+        except OutcomeUnknown as error:
+            if editing is not None:
+                self._unanswered = draft
+            self._show_notice(describe_unknown_write(error))
         except ApiError as error:
-            self._show_notice(describe_write(error))
+            self._show_notice(describe(error))
             return
         else:
             self._fill_form(None)
-        await self._reload()
+        listing = await self._reload()
+        if listing is not None:
+            self._adopt_unanswered(listing)
 
-    async def _load_current_clicked(self) -> None:
-        await self._exclusively(self._load_current)
+    def _adopt_unanswered(self, listing: ContactList) -> bool:
+        """Take the new version if the list shows that the unanswered update was made."""
+        sent, editing = self._unanswered, self._editing
+        if sent is None or editing is None:
+            return False
+        # The server trims each value and raises the version by one.
+        made = Contact(
+            id=editing.id,
+            name=sent.name.strip(),
+            email=sent.email.strip(),
+            phone=sent.phone.strip(),
+            version=editing.version + 1,
+        )
+        if made not in listing.items:
+            return False
+        self._set_editing(made)
+        return True
+
+    def _deleted_while_editing(self) -> None:
+        """Keep what was typed, as a new contact."""
+        self._set_editing(None)
+        self._show_notice(DELETED_ON_SAVE)
 
     async def _load_current(self) -> None:
         editing = self._editing
@@ -193,33 +236,28 @@ class ContactsPage:
         if current is not None:
             self._fill_form(current)
             self._show_notice(None)
-        elif listing.total > len(listing.items):
+        elif listing.is_truncated:
             self._show_notice(NOT_SHOWN)
         else:
-            self._set_editing(None)
-            self._show_notice(DELETED_ON_SAVE)
-
-    # List
-
-    async def _retry_clicked(self) -> None:
-        await self._exclusively(self._reload)
+            self._deleted_while_editing()
 
     async def _reload(self) -> ContactList | None:
-        self.list_area.controls = [ft.ProgressRing(), ft.Text("Loading contacts…")]
+        self.list_area.controls = [ft.ProgressRing(), ft.Text(LOADING)]
         self._page.update()
         try:
             listing = await self._api.list_contacts()
         except ApiError as error:
             self.list_area.controls = [
                 ft.Text(f"{LOAD_FAILED} {describe(error)}", color=ft.Colors.ERROR),
-                ft.FilledButton("Retry", on_click=self._retry_clicked),
+                ft.FilledButton("Retry", on_click=partial(self._exclusively, self._reload)),
             ]
             return None
         rows: list[ft.Control] = [self._row(contact) for contact in listing.items]
         if not rows:
-            rows = [ft.Text("No contacts yet.")]
-        if listing.total > len(listing.items):
-            rows.insert(0, ft.Text(f"Showing {len(listing.items)} of {listing.total} contacts."))
+            rows = [ft.Text(NO_CONTACTS)]
+        if listing.is_truncated:
+            shown = TRUNCATED.format(shown=len(listing.items), total=listing.total)
+            rows.insert(0, ft.Text(shown))
         self.list_area.controls = rows
         return listing
 
@@ -231,7 +269,7 @@ class ContactsPage:
             trailing=ft.Row(
                 [
                     ft.IconButton(
-                        ft.Icons.EDIT, tooltip="Edit", on_click=partial(self._open_form, contact)
+                        ft.Icons.EDIT, tooltip="Edit", on_click=partial(self._edit, contact)
                     ),
                     ft.IconButton(
                         ft.Icons.DELETE,
@@ -243,15 +281,13 @@ class ContactsPage:
             ),
         )
 
-    # Delete
-
     def _ask_delete(self, contact: Contact) -> None:
         if self._busy or (self._dialog is not None and self._dialog.open):
             return
         dialog = ft.AlertDialog(
             modal=True,
             title=ft.Text(f"Delete {contact.name}?"),
-            content=ft.Text("This cannot be undone."),
+            content=ft.Text(NO_UNDO),
         )
         dialog.actions = [
             ft.TextButton("Cancel", on_click=self._dismiss_dialog),
@@ -270,18 +306,31 @@ class ContactsPage:
 
     async def _delete(self, contact: Contact) -> None:
         self._page.pop_dialog()
-        self._show_notice(None)
         try:
             await self._api.delete_contact(contact.id)
         except NotFound:
-            self._show_notice(f"Someone else had already deleted {contact.name}.")
-        except TimedOut as error:
-            self._show_notice(describe_write(error))
-            await self._reload()
-            return
+            self._report_delete(ALREADY_DELETED.format(name=contact.name))
+            self._close_form_of(contact)
+        except OutcomeUnknown as error:
+            self._report_delete(describe_unknown_write(error))
         except ApiError as error:
-            self._show_notice(describe_write(error))
+            self._report_delete(describe(error))
             return
+        else:
+            self._close_form_of(contact)
+        await self._reload()
+
+    def _close_form_of(self, contact: Contact) -> None:
         if self._editing is not None and self._editing.id == contact.id:
             self._fill_form(None)
-        await self._reload()
+            self._show_notice(None)
+
+    def _report_delete(self, message: str) -> None:
+        """Show over the page, so it is seen however far the list is scrolled."""
+        self._page.show_dialog(
+            ft.SnackBar(
+                ft.Text(message),
+                show_close_icon=True,
+                duration=ft.Duration(seconds=DELETE_NOTICE_SECONDS),
+            )
+        )

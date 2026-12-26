@@ -25,4 +25,13 @@ DJANGO_SETTINGS_MODULE = "config.settings"
 
 [tool.ruff]
 target-version = "py314"
-extend-exclude = [".claude"]
+line-length = 100
+# Where first-party imports live, so that they are sorted apart from the libraries.
+src = [".", "backend"]
+# notes holds approved documents, whose code blocks the formatter would otherwise rewrite.
+extend-exclude = [".claude", "notes"]
+
+[tool.ruff.lint.per-file-ignores]
+# Django declares Meta options and migration steps as plain class-level lists.
+"backend/**/models.py" = ["RUF012"]
+"backend/**/migrations/*.py" = ["RUF012"]

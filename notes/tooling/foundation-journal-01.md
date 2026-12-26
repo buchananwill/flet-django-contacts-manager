@@ -51,6 +51,7 @@ tooling set-up.
 ## 5. Open items
 
 1. **Login must close the cross-site write gap** (FND.D12).
+2. **The deployment spec must give the application its own least-privilege database role** (FND.D16).
 
 ## Decisions
 
@@ -84,6 +85,15 @@ tooling set-up.
   settle it.
 - **13. The whole test suite needs a root `.env`,** the frontend tests included, because the Django settings have no
   fallbacks. One set-up step is cheaper than defaults that could hide a missing credential.
+- **14. The result of an action is visible from where the user took it.** A delete's outcome shows on screen however far
+  the list is scrolled, and starting an edit brings the form into view. At 390 px both would otherwise happen off
+  screen, and the user would see nothing.
+- **15. The page says a write was not made only when it knows that.** A known refusal (404, 409 or 422) and a request
+  that was never sent are the only such cases. A 5xx, an unreadable success body or a lost connection after sending is
+  reported as unknown, and the list reloads.
+- **16. The development database uses its container's superuser; a least-privilege login role belongs to the deployment
+  spec.** The database listens only on 127.0.0.1 and holds no real data, and the test run needs the right to create a
+  database. This upholds the backend implementer's objection to a review finding.
 
 ## Findings
 
@@ -97,3 +107,7 @@ tooling set-up.
   OpenAPI document. Returning a `(status, body)` tuple is deprecated in favour of `Status(status, body)`.
 - **F4. Postgres 16 runs as a Windows service on port 5432 and accepts connections.** (local service and port checks,
   2026-12-26) Docker Desktop is installed but was not running. Chrome is installed.
+- **F5. The `postgres:16` container sorts text by `en_US.utf8`, which already orders most names regardless of case.** (a
+  query against the development container, 2026-12-26) A test of case-insensitive ordering proves nothing unless it uses
+  names that differ only in case, such as `Bob` created before `bob`: `lower(name), id` keeps creation order, and plain
+  `name` puts `bob` first.

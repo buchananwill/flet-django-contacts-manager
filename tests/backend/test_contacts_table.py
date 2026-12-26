@@ -1,6 +1,5 @@
 import pytest
 from django.db import IntegrityError, connection
-from django.utils import timezone
 
 from contacts.models import Contact
 
@@ -33,9 +32,5 @@ def test_columns_match_the_specified_table():
 
 @pytest.mark.parametrize("name", ["", "   "])
 def test_database_refuses_a_blank_name(name):
-    now = timezone.now()
-
     with pytest.raises(IntegrityError, match="contact_name_not_blank"):
-        Contact.objects.bulk_create(
-            [Contact(name=name, version=1, created_at=now, updated_at=now)]
-        )
+        Contact.objects.create(name=name)

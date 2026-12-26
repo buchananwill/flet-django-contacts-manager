@@ -31,7 +31,12 @@ def _trimmed(**limits: int) -> StringConstraints:
 Name = Annotated[
     str, _trimmed(min_length=1, max_length=NAME_MAX_LENGTH), AfterValidator(_refuse_nul)
 ]
-Email = Annotated[str, _trimmed(max_length=EMAIL_MAX_LENGTH), AfterValidator(_check_email)]
+Email = Annotated[
+    str,
+    _trimmed(max_length=EMAIL_MAX_LENGTH),
+    AfterValidator(_refuse_nul),
+    AfterValidator(_check_email),
+]
 Phone = Annotated[str, _trimmed(max_length=PHONE_MAX_LENGTH), AfterValidator(_refuse_nul)]
 
 

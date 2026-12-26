@@ -15,7 +15,7 @@ PORT = 8550
 
 
 def serve() -> None:
-    load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
     api = ContactsApi(os.environ["API_BASE_URL"])
 
     async def session(page: ft.Page) -> None:

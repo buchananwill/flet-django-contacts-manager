@@ -6,12 +6,14 @@ import pytest
 
 from frontend.api import (
     Conflict,
+    ConnectionLost,
     Contact,
     ContactDraft,
     ContactList,
     ContactsApi,
     Invalid,
     NotFound,
+    OutcomeUnknown,
     TimedOut,
     UnexpectedResponse,
     Unreachable,
@@ -40,12 +42,33 @@ def answer(status: int, **kwargs):
 @pytest.mark.parametrize(
     ("call", "status", "body", "method", "path", "sent", "expected"),
     [
-        ("list", 200, {"items": [ADA], "total": 3}, "GET", "/api/contacts", None,
-         ContactList((Contact(**ADA),), 3)),
-        ("create", 201, ADA, "POST", "/api/contacts",
-         {"name": "Ada", "email": "ada@example.com", "phone": ""}, Contact(**ADA)),
-        ("update", 200, ADA, "PUT", "/api/contacts/7",
-         {"name": "Ada", "email": "ada@example.com", "phone": "", "version": 1}, Contact(**ADA)),
+        (
+            "list",
+            200,
+            {"items": [ADA], "total": 3},
+            "GET",
+            "/api/contacts",
+            None,
+            ContactList((Contact(**ADA),), 3),
+        ),
+        (
+            "create",
+            201,
+            ADA,
+            "POST",
+            "/api/contacts",
+            {"name": "Ada", "email": "ada@example.com", "phone": ""},
+            Contact(**ADA),
+        ),
+        (
+            "update",
+            200,
+            ADA,
+            "PUT",
+            "/api/contacts/7",
+            {"name": "Ada", "email": "ada@example.com", "phone": "", "version": 1},
+            Contact(**ADA),
+        ),
         ("delete", 204, None, "DELETE", "/api/contacts/7", None, None),
     ],
 )
@@ -97,8 +120,7 @@ def test_422_names_the_refused_fields(call):
         ("list", 200, b"[]"),
         ("list", 200, b'{"items": [{}], "total": 1}'),
         ("create", 201, json.dumps(ADA | {"version": "2"}).encode()),
-        ("create", 422, b'{"detail": "text"}'),
-        ("update", 422, b'{"detail": [{"loc": []}]}'),
+        ("update", 200, b""),
     ],
 )
 def test_malformed_body(call, status, content):
@@ -106,14 +128,53 @@ def test_malformed_body(call, status, content):
         run(call, answer(status, content=content))
 
 
+@pytest.mark.parametrize(
+    ("call", "content"),
+    [
+        ("create", b'{"detail": "text"}'),
+        ("update", b'{"detail": [{"loc": []}]}'),
+        ("update", b"<html>"),
+    ],
+)
+def test_unreadable_422_is_still_a_refusal(call, content):
+    with pytest.raises(Invalid) as raised:
+        run(call, answer(422, content=content))
+    assert raised.value.fields == ()
+
+
+@pytest.mark.parametrize(
+    ("call", "status", "unknown"),
+    [
+        ("create", 500, True),
+        ("create", 400, True),
+        ("update", 403, True),
+        ("delete", 503, True),
+        ("update", 404, False),
+        ("update", 409, False),
+        ("create", 422, False),
+        ("delete", 404, False),
+    ],
+)
+def test_only_a_known_refusal_rules_out_a_write(call, status, unknown):
+    with pytest.raises((NotFound, Conflict, Invalid, UnexpectedResponse)) as raised:
+        run(call, answer(status, json={"detail": []}))
+    assert isinstance(raised.value, OutcomeUnknown) is unknown
+
+
 @pytest.mark.parametrize("call", CALLS)
 @pytest.mark.parametrize(
     ("raised", "expected"),
     [
         (httpx.ReadTimeout, TimedOut),
-        (httpx.ConnectTimeout, TimedOut),
+        (httpx.WriteTimeout, TimedOut),
+        (httpx.ConnectTimeout, Unreachable),
         (httpx.ConnectError, Unreachable),
-        (httpx.RemoteProtocolError, Unreachable),
+        (httpx.PoolTimeout, Unreachable),
+        (httpx.UnsupportedProtocol, Unreachable),
+        (httpx.CloseError, ConnectionLost),
+        (httpx.ReadError, ConnectionLost),
+        (httpx.WriteError, ConnectionLost),
+        (httpx.RemoteProtocolError, ConnectionLost),
     ],
 )
 def test_transport_failure(call, raised, expected):
@@ -122,3 +183,9 @@ def test_transport_failure(call, raised, expected):
 
     with pytest.raises(expected):
         run(call, handler)
+
+
+@pytest.mark.parametrize(("total", "truncated"), [(0, False), (1, False), (2, True)])
+def test_list_is_truncated_only_when_contacts_are_missing(total, truncated):
+    items = (Contact(**ADA),) if total else ()
+    assert ContactList(items, total).is_truncated is truncated

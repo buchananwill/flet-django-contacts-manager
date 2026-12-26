@@ -24,6 +24,11 @@ INVALID_FIELDS = [
     pytest.param({"name": "Ada", "email": TOO_LONG_EMAIL}, "email", id="long-email"),
     pytest.param({"name": "Ada", "phone": "1" * 41}, "phone", id="long-phone"),
     pytest.param({"name": "Ada", "phone": "1\x002"}, "phone", id="nul-in-phone"),
+    pytest.param({"name": "Ada", "email": "a\x00@example.com"}, "email", id="nul-in-email"),
+    pytest.param({"name": None}, "name", id="null-name"),
+    pytest.param({"name": "Ada", "email": None}, "email", id="null-email"),
+    pytest.param({"name": "Ada", "phone": None}, "phone", id="null-phone"),
+    pytest.param({"name": "n" * (3 * 1024 * 1024)}, "body", id="oversized-body"),
 ]
 
 
@@ -45,6 +50,10 @@ def rows():
     return list(Contact.objects.order_by("id").values())
 
 
+def refused_fields(response):
+    return [error["loc"][-1] for error in response.json()["detail"]]
+
+
 def test_list_of_no_contacts(client):
     response = client.get(URL)
 
@@ -53,20 +62,20 @@ def test_list_of_no_contacts(client):
 
 
 def test_list_orders_by_name_ignoring_case_then_id(client):
-    carol, lower_alice, bob, upper_alice = [
-        make_contact(name=name) for name in ("carol", "alice", "Bob", "Alice")
-    ]
+    # A plain name sort would put "bob" before "Bob", and the two alices are stored against id order.
+    for contact_id, name in [(5, "carol"), (2, "Bob"), (3, "bob"), (4, "Alice"), (1, "alice")]:
+        Contact.objects.create(id=contact_id, name=name)
 
     items = client.get(URL).json()["items"]
 
-    assert [item["id"] for item in items] == [lower_alice.id, upper_alice.id, bob.id, carol.id]
-    assert items[0] == {
-        "id": lower_alice.id,
-        "name": "alice",
-        "email": "",
-        "phone": "",
-        "version": 1,
-    }
+    assert [(item["id"], item["name"]) for item in items] == [
+        (1, "alice"),
+        (4, "Alice"),
+        (2, "Bob"),
+        (3, "bob"),
+        (5, "carol"),
+    ]
+    assert items[0] == {"id": 1, "name": "alice", "email": "", "phone": "", "version": 1}
 
 
 @pytest.mark.parametrize(("stored", "shown"), [(200, 200), (201, 200)])
@@ -120,21 +129,24 @@ def test_contacts_may_share_every_value(client):
     assert Contact.objects.count() == 2
 
 
-@pytest.mark.parametrize(("body", "field"), [*INVALID_FIELDS, pytest.param({}, "name", id="no-name")])
+@pytest.mark.parametrize(
+    ("body", "field"), [*INVALID_FIELDS, pytest.param({}, "name", id="no-name")]
+)
 def test_create_refuses_invalid_values(client, body, field):
     response = post(client, body)
 
     assert response.status_code == 422
-    assert [error["loc"][-1] for error in response.json()["detail"]] == [field]
+    assert refused_fields(response) == [field]
     assert rows() == []
 
 
-def test_update_writes_and_raises_the_version(client):
-    contact = make_contact(email="ada@example.com", phone="123")
+@pytest.mark.parametrize("version", [1, 7])
+def test_update_writes_and_raises_the_version(client, version):
+    contact = make_contact(email="ada@example.com", phone="123", version=version)
 
-    response = put(client, contact.id, {"name": " Grace ", "phone": "456", "version": 1})
+    response = put(client, contact.id, {"name": " Grace ", "phone": "456", "version": version})
 
-    expected = {"name": "Grace", "email": "", "phone": "456", "version": 2}
+    expected = {"name": "Grace", "email": "", "phone": "456", "version": version + 1}
     assert response.status_code == 200
     assert response.json() == {"id": contact.id, **expected}
     stored = Contact.objects.values().get()
@@ -183,18 +195,43 @@ def test_update_refuses_invalid_values(client, body, field):
     response = put(client, contact.id, {**body, "version": 1})
 
     assert response.status_code == 422
-    assert [error["loc"][-1] for error in response.json()["detail"]] == [field]
+    assert refused_fields(response) == [field]
     assert rows() == before
 
 
-def test_update_requires_a_version(client):
+@pytest.mark.parametrize("version", [{}, {"version": None}], ids=["missing", "null"])
+def test_update_requires_a_version(client, version):
     contact = make_contact()
     before = rows()
 
-    response = put(client, contact.id, {"name": "Grace"})
+    response = put(client, contact.id, {"name": "Grace", **version})
 
     assert response.status_code == 422
-    assert [error["loc"][-1] for error in response.json()["detail"]] == ["version"]
+    assert refused_fields(response) == ["version"]
+    assert rows() == before
+
+
+@pytest.mark.parametrize("contact_id", [999_999, 10**20])
+def test_delete_of_a_missing_contact(client, contact_id):
+    make_contact()
+    before = rows()
+
+    response = client.delete(f"{URL}/{contact_id}")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Contact not found."}
+    assert rows() == before
+
+
+@pytest.mark.parametrize("method", ["get", "delete"])
+def test_a_request_under_a_foreign_host_name_is_refused(client, method):
+    contact = make_contact()
+    before = rows()
+    url = URL if method == "get" else f"{URL}/{contact.id}"
+
+    response = getattr(client, method)(url, headers={"host": "evil.example"})
+
+    assert response.status_code == 400
     assert rows() == before
 
 

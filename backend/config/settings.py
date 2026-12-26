@@ -9,6 +9,8 @@ load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
 DEBUG = os.environ["DJANGO_DEBUG"].lower() == "true"
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
+# Django applies ALLOWED_HOSTS only when something reads the host, as this does on every request.
+MIDDLEWARE = ["django.middleware.common.CommonMiddleware"]
 
 INSTALLED_APPS = ["contacts"]
 ROOT_URLCONF = "config.urls"
@@ -24,5 +26,4 @@ DATABASES = {
     }
 }
 
-USE_TZ = True
 TIME_ZONE = "UTC"
