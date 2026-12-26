@@ -92,6 +92,7 @@ DISABLED_TINT = 0.5
 BUSY_OPACITY = 0.45
 BARRIER = ft.Colors.with_opacity(0.6, INK)
 
+LINE_GAP = 2
 GAP = 8
 FIELD_GAP = 14
 SECTION_GAP = 20

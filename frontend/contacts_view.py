@@ -127,7 +127,7 @@ def contact_tile(
         details = ft.Column(
             [name, email, phone],
             expand=True,
-            spacing=2,
+            spacing=theme.LINE_GAP,
             alignment=ft.MainAxisAlignment.CENTER,
         )
         entry = ft.Container(
