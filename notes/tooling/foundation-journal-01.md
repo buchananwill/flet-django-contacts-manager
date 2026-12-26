@@ -118,6 +118,8 @@ tooling set-up.
     the browser holds them. The simulated browser must reject a patch to a path it was never sent.
   - The API's 409 text must follow FND.D17 and stop saying that someone else made the change.
   - The styling delegate has the remaining one: a dialog must be locked while a request runs.
+  - **AMENDED:** Also outstanding: with the reconnect handler removed, test_rows_stay_on_screen_while_new_ones_load
+    waits for ever instead of failing, so every wait in the page tests needs a time limit.
 
 ## Findings
 
