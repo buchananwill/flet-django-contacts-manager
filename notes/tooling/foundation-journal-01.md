@@ -4,7 +4,7 @@ type: workflow
 area: tooling
 status: active
 date: 2026-12-26
-record_of: []
+record_of: [../contacts/contacts-tracer-bullet-decisions.md]
 ---
 
 # Foundation: Session 1 Journal
@@ -42,19 +42,13 @@ tooling set-up.
 
 ## 4. Next work
 
-1. Settle the open items with the user.
-2. Write the decision spec for the development environment: the Python version, the dependency manager, lint, types,
-   tests and the local Postgres.
-3. Draft the first Python house-style rules with it.
+1. Get the user's approval of the tracer bullet spec.
+2. Delegate its implementation, then review, verify and check it in Chrome.
+3. Draft the first Python, Django and Flet rules from the reviewed code.
 
 ## 5. Open items
 
-1. **How Flet reaches the data.** Flet as a client of a Django HTTP API, or Flet in the same Python process using the
-   Django ORM directly.
-2. **Where the app runs,** and whether it has one user or several.
-3. **Where the Python, Django and Flet rules are written:** as new sporran packs, or in this repository first.
-4. **Whether the `postgres` pack is the whole of the Postgres SOP** (FND.D2).
-5. **Whether to create a GitHub remote.**
+1. **The tracer bullet spec awaits approval,** including the shared list without login and Postgres in Docker.
 
 ## Decisions
 
@@ -62,11 +56,27 @@ tooling set-up.
   SOP; the house styles for Flet and Django are established as the work goes.
 - **2. This repository wears sporran's `core` and `postgres` packs only.** `typescript` and `web` cover languages the
   stack does not use. The `postgres` pack is taken to be the SOP FND.D1 refers to; the user has not confirmed that.
+  - **AMENDED by the user, 2026-12-26:** The user confirmed that the postgres pack is the SOP.
 - **3. Scripts live in `.claude/scripts` and notes in `notes`,** matching sporran's own layout and leaving the
   repository root free for the application.
+- **4. The user, 2026-12-26: Flet serves a web frontend that reaches the data only through a Django HTTP API.** It must
+  serve several users, across desktop and phone browsers.
+- **5. The user, 2026-12-26: The product is a proof of concept to show a client, over the web.**
+- **6. The user, 2026-12-26: The Python, Django and Flet rules are drafted in this repository first,** then offered to
+  sporran for adoption once established.
+- **7. The user, 2026-12-26: There is no GitHub remote for now.**
+- **8. The user, 2026-12-26: This session aims to boot a skeleton:** a database schema, a Django backend and a dev
+  server open in Chrome with minimal but correct CRUD. This widens the charter's first expectation of set-up only.
 
 ## Findings
 
 - **F1. Sporran has no Python, Django or Flet pack.** (reading the packs at cdeaaad, 2026-12-26) Its reviewers cover
   Postgres, TypeScript and React, so Python work has no style rules, reviewer or standing team yet; the arc-lead skill's
   delegate model defaults apply until it does.
+- **F2. Flet 1.2.0 serves a web page on Python 3.14.3,** (a scratch install and browser render, 2026-12-26) although its
+  package does not declare 3.14. A page rendered at 390 px wide from `ft.run(main, export_asgi_app=True)` under uvicorn.
+  `ft.run` with `view=None` starts the desktop socket protocol instead, which never answers HTTP.
+- **F3. Django Ninja 1.8.0 works on Django 6.1.4,** (a scratch request test, 2026-12-26) returning 201, 422 and its
+  OpenAPI document. Returning a `(status, body)` tuple is deprecated in favour of `Status(status, body)`.
+- **F4. Postgres 16 runs as a Windows service on port 5432 and accepts connections.** (local service and port checks,
+  2026-12-26) Docker Desktop is installed but was not running. Chrome is installed.

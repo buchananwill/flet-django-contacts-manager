@@ -10,7 +10,8 @@
   "notes": {
     "areas": [
       "meta",
-      "tooling"
+      "tooling",
+      "contacts"
     ],
     "evidence_roots": [
       "tests"
