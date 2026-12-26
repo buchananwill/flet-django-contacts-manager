@@ -36,7 +36,7 @@ verified_by: [<suite>.<feature>]                             # required on a com
 
 Every path-valued key is written relative to the file that declares it.
 
-**Areas** — `meta`, `tooling`.
+**Areas** — `contacts`, `meta`, `tooling`.
 
 Pick the dominant system area when a document spans several; the area is also the domain axis of every report. The list is `notes.areas` in [sporran.json](../.claude/sporran.json).
 

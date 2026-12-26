@@ -39,6 +39,8 @@ tooling set-up.
   `arc-lead`, `low-entropy-design`, `planning-session`, `review-format` and `spec-fidelity` load from the user's own
   folder, and the `arc-lead` there names `Scripts/review.py`. The path here is `.claude/scripts/review.py`.
 - Run `sporran.py` from the sibling checkout, `../agentic-sporran`. It syncs only from a clean commit.
+- After changing `notes.areas` in `.claude/sporran.json`, run `sporran.py sync .`, because `notes/_schema.md` lists the
+  areas.
 
 ## 4. Next work
 
