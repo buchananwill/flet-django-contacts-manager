@@ -52,6 +52,7 @@ tooling set-up.
 
 1. **Login must close the cross-site write gap** (FND.D12).
 2. **The deployment spec must give the application its own least-privilege database role** (FND.D16).
+3. **Whether a delete is refused when the contact has changed since it was shown** is with the user.
 
 ## Decisions
 
@@ -100,6 +101,15 @@ tooling set-up.
   18 of the tracer bullet spec, which the user approved with the words "someone else".
 - **18. The list is brought up to date after a conflict and whenever the browser reconnects, and a reload keeps the
   user's place.** The rows stay on screen while new ones load, so the page does not jump to the top.
+- **19. The user, 2026-12-26: The page is restyled by a UI/UX design specialist, to impress the client visually when the
+  user presents it.** The work runs beside the reviews and hardening. The functions stay a proof of concept.
+- **20. The styling is designed and built by one Opus design delegate on `feature/contacts-styling`, in its own worktree
+  with its own database,** and merges back into the arc's branch after review. It is design work with no spec, so it is
+  Opus's. The delegate may run the app and look at it, because a visual design cannot be judged unseen. What the page
+  does (decisions 14 to 20 of the tracer bullet spec, FND.D14, FND.D15, FND.D17 and FND.D18) does not change; how it
+  looks and where its parts sit may.
+- **21. Every colour, font, radius, spacing and motion value lives in one theme module.** The client's brand is not
+  known yet, and applying it should then change one file.
 
 ## Findings
 
@@ -123,3 +133,8 @@ tooling set-up.
 - **F7. Icon buttons inside a Flet `ListTile` reach the browser's accessibility tree without names.** (the lead's Chrome
   check of 84b0159, 2026-12-26) The tile merges its text and one tooltip into a single group label, so a screen reader
   announces two unnamed buttons.
+- **F8. The tracer bullet works in Chrome at 390 px and 1280 px.** (the lead's Chrome check of f6aa395, 2026-12-26)
+  Create, edit, delete, refused input, a stale edit, a contact already deleted, a refresh with half-typed text, a server
+  that is down, and a failed load followed by Retry were each performed, and the rows were checked through the API or in
+  Postgres. The edits, the refused input and the stopped server were last performed on 84b0159; the refresh, delete,
+  conflict and Retry on f6aa395.
