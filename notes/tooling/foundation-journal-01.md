@@ -133,6 +133,15 @@ tooling set-up.
 - **25. The page shows its own loading image and tab icon, never Flet's.** Flet's logo filled the screen while the page
   loaded in the lead's first Chrome check. Both are drawn from the page's own design and claim no brand, and they sit in
   the assets folder beside the fonts.
+- **26. Each letter heads one group in the list.** The page files a name as the database sorts it (FND.F10): by its
+  first letter or digit, with accents and stroked or joined Latin letters filed under their base letter. The page never
+  reorders what the API returns.
+- **27. With the form open, the keyboard moves through the whole form before it reaches the contacts, and still reaches
+  them.** The page heading and `New contact` come before the contacts in reading order. When the form closes, focus goes
+  to a control that is still usable.
+- **28. The restyle's short success messages and its capitalising of words on a phone keyboard are kept.** The form now
+  closes on a save, so without a message the user would not see that it worked. This allows two small additions beyond
+  FND.D20.
 
 ## Findings
 
@@ -165,3 +174,7 @@ tooling set-up.
   lead's timing of 8 calls of each kind on this machine, 2026-12-26) A list request took a median of 577 ms with a new
   client, 38 ms with a new client and no TLS set-up, and 34 ms on a shared client. The building is synchronous, so it
   stops every session on the server, against decision 20 of the tracer bullet spec.
+- **F10. The database sorts names by their first letter or digit, looking past punctuation, and sorts `Ø`, `Æ` and `Ł`
+  among O, A and L.** (queries against the development container, 2026-12-26) `(Amy)` falls between `Adams` and `Avery`,
+  `@home` between `Hill` and `Hyde`, and `Ørsted` between `Oates` and `Ozu`. `Þór`, Cyrillic and Chinese names fall
+  after Z.
