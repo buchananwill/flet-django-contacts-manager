@@ -16,6 +16,7 @@ from flet.messaging.protocol import MessageAction, configure_encode_object_for_m
 from flet.messaging.session import Session
 from flet.pubsub.pubsub_hub import PubSubHub
 
+from frontend import theme
 from frontend.api import (
     Conflict,
     ConnectionLost,
@@ -39,12 +40,21 @@ from frontend.contacts_page import (
 
 pytestmark = pytest.mark.anyio
 
+DESKTOP, PHONE = 1280, 390
+
+NEW_ID = 99
 TIMED_OUT_WRITE = (
     "The server took too long to answer. Your change may or may not have been made; check the list."
 )
 ADA = Contact(id=1, name="Ada", email="ada@example.org", phone="111", version=1)
 BO = Contact(id=2, name="Bo", email="bo@example.org", phone="222", version=1)
 BYRON = Contact(id=1, name="Ada Byron", email="byron@example.org", phone="333", version=2)
+
+
+@pytest.fixture(autouse=True)
+def no_waiting_for_motion(monkeypatch):
+    monkeypatch.setattr(theme, "ENTRANCE_DELAY_SECONDS", 0)
+    monkeypatch.setattr(theme, "SLIDE_SECONDS", 0)
 
 
 def over_the_wire(value):
@@ -106,6 +116,7 @@ class FakeClient(Connection):
         self.session = Session(self)
         self.tree = {}
         self.scrolls = []
+        self.focused = []
         self.crashes = []
 
     def register(self, page):
@@ -125,8 +136,13 @@ class FakeClient(Connection):
             self.crashes.append(message.body)
         elif message.action == MessageAction.INVOKE_METHOD:
             call = message.body
-            assert call.name == "scroll_to"
-            self.scrolls.append(call.args["offset"])
+            match call.name:
+                case "scroll_to":
+                    self.scrolls.append((call.control_id, call.args["offset"]))
+                case "focus":
+                    self.focused.append(call.control_id)
+                case name:
+                    raise AssertionError(name)
             self.loop.call_soon(
                 self.session.handle_invoke_method_results,
                 call.control_id,
@@ -172,16 +188,19 @@ class FakeApi:
 
     async def create_contact(self, draft):
         await self._write("create", draft)
+        return Contact(NEW_ID, draft.name, draft.email, draft.phone, version=1)
 
     async def update_contact(self, contact_id, version, draft):
         await self._write("update", contact_id, version, draft)
+        return Contact(contact_id, draft.name, draft.email, draft.phone, version + 1)
 
     async def delete_contact(self, contact_id):
         await self._write("delete", contact_id)
 
 
-async def started(api):
+async def started(api, width=DESKTOP):
     client = FakeClient()
+    client.session.page.width, client.session.page.height = width, 800
     client.register(client.session.get_page_patch())
     view = ContactsPage(client.session.page, api)
     await view.start()
@@ -232,9 +251,51 @@ def form(view):
     return tuple(browser(view, field).get("value", "") for field in fields)
 
 
+async def new_contact(view):
+    await click(view, view.new_button)
+
+
+def shown(view):
+    """What the browser shows in place of the list, or the list itself."""
+    return [node for node in nodes(browser(view, view.list_area)["content"]) if "_c" in node]
+
+
+def texts_shown(view):
+    return [node["value"] for node in shown(view) if node["_c"] == "Text" and node.get("value")]
+
+
+def tiles_shown(view):
+    return [node for node in shown(view) if node.get("key")]
+
+
 def names_shown(view):
-    listed = browser(view, view.list_area)["controls"]
-    return [row["title"]["value"] for row in listed if row["_c"] == "ListTile"]
+    names = []
+    for tile in tiles_shown(view):
+        name, *_ = (node["value"] for node in nodes(tile) if node.get("_c") == "Text")
+        names.append(name)
+    return names
+
+
+def is_open(view):
+    """Whether the browser shows the form, and lets the user reach it."""
+    place, sheet = browser(view, view._sheet_place), browser(view, view._sheet)
+    in_view = all(place["offset"].get(axis, 0) == 0 for axis in "xy")
+    assert in_view is not sheet.get("disabled", False)
+    assert in_view is not sheet.get("exclude_semantics", False)
+    return in_view
+
+
+def names_shown_on_phone(view):
+    """Here the letter comes before the first name of its group."""
+    return [name for name in texts_shown(view) if name in {"Ada", "Bo"}]
+
+
+def controls_in(control):
+    yield control
+    content = getattr(control, "content", None)
+    children = [content] if isinstance(content, ft.Control) else getattr(control, "controls", [])
+    for child in children:
+        yield from controls_in(child)
 
 
 async def reconnect(view):
@@ -245,7 +306,8 @@ async def reconnect(view):
 
 
 def row_button(view, row, index):
-    return view.list_area.controls[row].trailing.controls[index]
+    tile = [tile for tile in view.pages.controls if tile.key][row]
+    return [control for control in controls_in(tile) if getattr(control, "on_click", None)][index]
 
 
 async def edit_ada(view):
@@ -267,7 +329,12 @@ async def confirm_delete(view, row=0):
     await click(view, dialog.actions[1])
 
 
-def delete_messages(view):
+def retry_button(view):
+    [button] = [c for c in controls_in(view.list_area) if isinstance(c, ft.FilledButton)]
+    return button
+
+
+def messages(view):
     return [bar.content.value for bar in dialogs(view, ft.SnackBar)]
 
 
@@ -277,21 +344,93 @@ async def test_sessions_do_not_share_form_or_list():
     await edit_ada(first)
     assert form(second) == ("", "", "")
     assert second.save_button.content == "Add contact"
-    assert first.list_area.controls[0] is not second.list_area.controls[0]
+    assert is_open(first)
+    assert not is_open(second)
+    assert first.pages.controls[1] is not second.pages.controls[1]
 
 
-async def test_starting_an_edit_fills_the_form_and_scrolls_to_it():
-    view = await started(FakeApi(items=(ADA, BO)))
+async def until(condition):
+    async with asyncio.timeout(1):
+        while not condition():
+            await asyncio.sleep(0)
+
+
+@pytest.mark.parametrize("width", [DESKTOP, PHONE])
+async def test_starting_an_edit_fills_the_form_and_brings_it_into_view(width):
+    view = await started(FakeApi(items=(ADA, BO)), width)
+    assert not is_open(view)
     await click(view, row_button(view, 1, 0))
     assert form(view) == ("Bo", "bo@example.org", "222")
-    assert client_of(view).scrolls == [0]
+    assert is_open(view)
+    await until(lambda: client_of(view).focused == [view.name_field._i])
+    # The list is covered on a phone, and beside the form on a desktop.
+    covered = browser(view, view._directory)
+    assert covered.get("disabled", False) is (width == PHONE)
+    assert covered.get("exclude_semantics", False) is (width == PHONE)
+
+
+async def test_tab_order_holds_only_the_form_while_it_is_open():
+    view = await started(FakeApi(items=(ADA, BO)))
+
+    def focusable():
+        return [node for node in shown(view) if node["_c"] == "IconButton"]
+
+    assert len(focusable()) == 4
+    await new_contact(view)
+    assert focusable() == []
+    labels = [node.get("label") for node in shown(view) if node.get("button")]
+    assert labels[0] == "Edit Ada, ada@example.org, 111"
+    # They still answer to a click.
+    await click(view, row_button(view, 0, 0))
+    assert form(view) == ("Ada", "ada@example.org", "111")
+    await click(view, view.cancel_button)
+    assert len(focusable()) == 4
+
+
+@pytest.mark.parametrize("width", [DESKTOP, PHONE])
+async def test_saved_contact_is_named_marked_and_scrolled_to(width):
+    items = tuple(Contact(i, f"Ada {i:02}", "", "", 1) for i in range(1, 41))
+    api = FakeApi(items=items)
+    view = await started(api, width)
+    await new_contact(view)
+    type_contact(view, "Zed")
+    api.items = (*items, Contact(NEW_ID, "Zed", "", "", 1))
+    await click(view, view.save_button)
+    assert not is_open(view)
+    assert messages(view) == ["Zed is saved."]
+    texts = [node for node in shown(view) if node["_c"] == "Text" and node.get("value")]
+    inks = {text["value"]: text["style"]["color"] for text in texts}
+    assert (inks["Zed"], inks["Ada 01"]) == (theme.cloth_of("Zed").text, theme.PAPER.text)
+    await until(lambda: client_of(view).scrolls)
+    [(scrolled, offset)] = client_of(view).scrolls
+    assert scrolled == view.pages._i
+    layout = view._layout
+    rows = -(-len(view.pages.controls) // layout.columns)
+    assert offset == rows * layout.tile_height - layout.page_height
+
+
+async def test_contacts_are_filed_under_their_letters():
+    names = ("7 Oaks", "Ada", "Édith", "Eve")
+    view = await started(
+        FakeApi(items=tuple(Contact(i, name, "", "", 1) for i, name in enumerate(names, 1)))
+    )
+    assert texts_shown(view) == ["#", "7 Oaks", "A", "Ada", "E", "Édith", "Eve"]
+
+
+async def test_changing_the_window_keeps_the_form_and_what_was_typed():
+    view = await started(FakeApi())
+    await edit_ada(view)
+    view._page.width = PHONE
+    view._resized()
+    assert is_open(view)
+    assert form(view) == ("Ada L", "ada@example.org", "111")
+    assert names_shown_on_phone(view) == ["Ada"]
 
 
 async def test_each_rows_buttons_are_named_for_its_contact():
     nameless = Contact(id=3, name="Cy", email="", phone="", version=1)
     view = await started(FakeApi(items=(ADA, nameless)))
-    rows = browser(view, view.list_area)["controls"]
-    buttons = [button for row in rows for button in row["trailing"]["controls"]]
+    buttons = [node for node in shown(view) if node["_c"] == "IconButton"]
     assert [button["icon"]["semantics_label"] for button in buttons] == [
         "Edit Ada, ada@example.org, 111",
         "Delete Ada, ada@example.org, 111",
@@ -299,6 +438,7 @@ async def test_each_rows_buttons_are_named_for_its_contact():
         "Delete Cy",
     ]
     assert all(button["tooltip"]["exclude_from_semantics"] for button in buttons)
+    assert all(button["width"] >= 44 and button["height"] >= 44 for button in buttons)
 
 
 async def test_cancel_empties_the_form():
@@ -312,6 +452,7 @@ async def test_cancel_empties_the_form():
 async def test_enter_in_a_field_saves():
     api = FakeApi()
     view = await started(api)
+    await new_contact(view)
     type_contact(view, "Cy", "cy@example.org", "333")
     await click(view, view.name_field, "submit")
     assert api.writes == [("create", ContactDraft("Cy", "cy@example.org", "333"))]
@@ -330,6 +471,7 @@ async def test_saving_an_edit_sends_every_field():
 async def test_double_save_sends_once():
     api = FakeApi()
     view = await started(api)
+    await new_contact(view)
     type_into(view, view.name_field, "Bo")
     # Both are sent before the first has disabled the page.
     await asyncio.gather(send(view, view.save_button), send(view, view.save_button))
@@ -373,12 +515,11 @@ async def test_page_shows_loading_and_takes_no_clicks_until_loaded():
     view = ContactsPage(client.session.page, api)
     starting = asyncio.create_task(view.start())
     await asyncio.sleep(0)
-    ring, text = browser(view, view.list_area)["controls"]
-    assert ring["_c"] == "ProgressRing"
-    assert text["value"] == "Loading contacts…"
+    assert "ProgressRing" in [node["_c"] for node in shown(view)]
+    assert texts_shown(view) == ["Loading contacts…"]
     assert browser(view, view.root)["disabled"] is True
-    await click_ignored(view, view.save_button)
-    assert api.writes == []
+    await click_ignored(view, view.new_button)
+    assert not is_open(view)
     api.answering.set()
     await starting
     assert_usable(view)
@@ -389,6 +530,7 @@ async def test_page_shows_loading_and_takes_no_clicks_until_loaded():
 async def test_page_is_usable_again_after_a_failed_save(failure):
     api = FakeApi(failure=failure)
     view = await started(api)
+    await new_contact(view)
     type_into(view, view.name_field, "Cy")
     await send(view, view.save_button)
     assert browser(view, view.root).get("disabled", False) is False
@@ -400,6 +542,7 @@ async def test_page_is_usable_again_after_a_failed_save(failure):
 async def test_unsent_save_neither_warns_nor_reloads():
     api = FakeApi(failure=Unreachable())
     view = await started(api)
+    await new_contact(view)
     type_into(view, view.name_field, "Bo")
     api.items, api.total = (ADA, BO), 2
     await click(view, view.save_button)
@@ -415,7 +558,8 @@ async def test_refused_save_keeps_typed_values():
     await click(view, view.save_button)
     assert form(view) == ("Ada L", "l@example.org", "555")
     assert browser(view, view.notice)["value"] == "Enter a name of 1 to 200 characters."
-    assert browser(view, view.notice).get("visible", True)
+    assert browser(view, view.notice_area).get("visible", True)
+    assert is_open(view)
     assert view.save_button.content == "Save"
 
 
@@ -427,7 +571,6 @@ async def test_conflict_reloads_the_list_and_offers_current_values():
     await click(view, view.save_button)
     assert browser(view, view.notice)["value"] == CHANGED
     assert browser(view, view.load_current_button).get("visible", True)
-    assert browser(view, view.load_current_button)["align"]["x"] == -1
     assert form(view) == ("Ada L", "ada@example.org", "111")
     assert names_shown(view) == ["Ada Byron"]
 
@@ -482,7 +625,7 @@ async def test_failed_load_current_keeps_the_offer():
     assert view.notice.value == CHANGED
     assert view.load_current_button.visible
     assert view.name_field.value == "Ada L"
-    assert view.list_area.controls[1].content == "Retry"
+    assert retry_button(view).content == "Retry"
 
 
 async def test_save_of_deleted_contact_becomes_a_new_contact():
@@ -502,6 +645,7 @@ async def test_save_of_deleted_contact_becomes_a_new_contact():
 async def test_unanswered_create_warns_reloads_and_keeps_typed_values(failure):
     api = FakeApi(failure=failure)
     view = await started(api)
+    await new_contact(view)
     type_into(view, view.name_field, "Bo")
     api.items, api.total = (ADA, BO), 2
     await click(view, view.save_button)
@@ -530,9 +674,9 @@ async def test_delete_of_deleted_contact_says_so_and_clears_its_form():
     dialog = await ask_delete(view)
     api.items, api.total = (), 0
     await click(view, dialog.actions[1])
-    assert delete_messages(view) == ["Ada has already been deleted."]
+    assert messages(view) == ["Ada has already been deleted."]
     assert form(view) == ("", "", "")
-    assert view.list_area.controls[0].value == "No contacts yet."
+    assert texts_shown(view)[0] == "No contacts yet."
 
 
 @pytest.mark.parametrize(
@@ -566,10 +710,10 @@ async def test_failed_delete_is_reported_over_the_page(failure, message, reloade
     api.items = (ADA, BO)
     api.total = 2
     await click(view, dialog.actions[1])
-    assert delete_messages(view) == [message]
+    assert messages(view) == [message]
     assert names_shown(view) == (["Ada", "Bo"] if reloaded else ["Ada"])
     assert form(view) == ("Ada L", "ada@example.org", "111")
-    assert not view.notice.visible
+    assert not view.notice_area.visible
 
 
 async def test_deleting_another_contact_keeps_a_pending_conflict():
@@ -591,7 +735,7 @@ async def test_deleting_the_edited_contact_clears_its_conflict():
     await click(view, view.save_button)
     api.failure = None
     await confirm_delete(view)
-    assert not view.notice.visible
+    assert not view.notice_area.visible
     assert not view.load_current_button.visible
     assert view.name_field.value == ""
 
@@ -600,13 +744,13 @@ async def test_failed_load_retries_and_shows_loading_again():
     api = FakeApi()
     api.list_failure = UnexpectedResponse("secret server text")
     view = await started(api)
-    message, retry = view.list_area.controls
-    assert message.value == f"Could not load contacts. {UNEXPECTED}"
+    assert texts_shown(view) == ["Could not load contacts.", UNEXPECTED]
+    retry = retry_button(view)
     api.list_failure = None
     api.answering.clear()
     retrying = asyncio.create_task(send(view, retry))
     await asyncio.sleep(0)
-    assert browser(view, view.list_area)["controls"][0]["_c"] == "ProgressRing"
+    assert "ProgressRing" in [node["_c"] for node in shown(view)]
     api.answering.set()
     await retrying
     assert_usable(view)
@@ -623,8 +767,30 @@ async def test_reconnect_reloads_the_list_and_keeps_what_was_typed():
     assert_usable(view)
     assert names_shown(view) == ["Ada", "Bo"]
     assert form(view) == ("Ada L", "l@example.org", "555")
+    assert is_open(view)
     assert view.save_button.content == "Save"
     assert api.lists == 2
+
+
+async def test_reconnect_with_a_dialog_open_locks_its_delete_until_the_reload_ends():
+    api = FakeApi()
+    view = await started(api)
+    dialog = await ask_delete(view)
+    cancel, confirm = dialog.actions
+    api.answering.clear()
+    reconnecting = asyncio.create_task(reconnect(view))
+    await until(lambda: api.lists == 2)
+    assert browser(view, confirm)["disabled"] is True
+    assert browser(view, cancel).get("disabled", False) is False
+    await click_ignored(view, confirm)
+    assert api.writes == []
+    api.answering.set()
+    await reconnecting
+    assert_usable(view)
+    assert dialog.open
+    assert browser(view, confirm).get("disabled", False) is False
+    await click(view, confirm)
+    assert api.writes == [("delete", 1)]
 
 
 async def test_rows_stay_on_screen_while_new_ones_load():
@@ -635,7 +801,7 @@ async def test_rows_stay_on_screen_while_new_ones_load():
     while api.lists < 2:
         await asyncio.sleep(0)
     assert names_shown(view) == ["Ada"]
-    assert [row["_c"] for row in browser(view, view.list_area)["controls"]] == ["ListTile"]
+    assert "ProgressRing" not in [node["_c"] for node in shown(view)]
     api.items = (BYRON,)
     api.answering.set()
     await reconnecting
@@ -647,6 +813,7 @@ async def test_reconnect_during_a_save_reloads_after_it():
     # A refused save does not reload by itself.
     api = FakeApi(failure=Invalid(("name",)))
     view = await started(api)
+    await new_contact(view)
     type_into(view, view.name_field, "Cy")
     api.answering.clear()
     saving = asyncio.create_task(send(view, view.save_button))
@@ -679,9 +846,11 @@ async def test_reconnect_during_a_load_loads_again_after_it():
     assert api.most_in_progress == 1
 
 
-async def test_truncated_list_says_so():
-    view = await started(FakeApi(total=201))
-    assert view.list_area.controls[0].value == "Showing 1 of 201 contacts."
+@pytest.mark.parametrize("width", [DESKTOP, PHONE])
+async def test_truncated_list_says_so(width):
+    view = await started(FakeApi(total=201), width)
+    assert browser(view, view.truncated)["value"] == "Showing 1 of 201 contacts."
+    assert browser(view, view.truncated).get("visible", True)
 
 
 @pytest.mark.parametrize(

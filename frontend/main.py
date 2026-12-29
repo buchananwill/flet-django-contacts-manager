@@ -10,6 +10,7 @@ from dotenv import load_dotenv
 from frontend.api import ContactsApi
 from frontend.contacts_page import ContactsPage
 
+ASSETS = Path(__file__).resolve().parent / "assets"
 HOST = "127.0.0.1"
 PORT = 8550
 
@@ -21,7 +22,7 @@ def serve() -> None:
     async def session(page: ft.Page) -> None:
         await ContactsPage(page, api).start()
 
-    app = ft.run(session, export_asgi_app=True, no_cdn=True)
+    app = ft.run(session, assets_dir=str(ASSETS), export_asgi_app=True, no_cdn=True)
     uvicorn.run(app, host=HOST, port=PORT)
 
 
