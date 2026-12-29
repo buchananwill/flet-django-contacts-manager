@@ -1,6 +1,8 @@
 """Entry point: `python -m frontend.main`."""
 
+import asyncio
 import os
+from contextlib import suppress
 from pathlib import Path
 
 import flet as ft
@@ -15,16 +17,21 @@ HOST = "127.0.0.1"
 PORT = 8550
 
 
-def serve() -> None:
-    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+async def serve() -> None:
     api = ContactsApi(os.environ["API_BASE_URL"])
 
     async def session(page: ft.Page) -> None:
         await ContactsPage(page, api).start()
 
     app = ft.run(session, assets_dir=str(ASSETS), export_asgi_app=True, no_cdn=True)
-    uvicorn.run(app, host=HOST, port=PORT)
+    try:
+        await uvicorn.Server(uvicorn.Config(app, host=HOST, port=PORT)).serve()
+    finally:
+        await api.close()
 
 
 if __name__ == "__main__":
-    serve()
+    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+    # Ctrl+C is how the server is stopped.
+    with suppress(KeyboardInterrupt):
+        asyncio.run(serve())

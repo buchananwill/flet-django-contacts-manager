@@ -35,6 +35,26 @@ def run(call: str, handler):
     return asyncio.run(CALLS[call](api))
 
 
+def test_every_call_shares_one_client_until_it_is_closed():
+    class Transport(httpx.MockTransport):
+        closed = 0
+
+        async def aclose(self):
+            self.closed += 1
+
+    transport = Transport(answer(200, json={"items": [], "total": 0}))
+
+    async def scenario():
+        api = ContactsApi("http://api.test", transport)
+        await api.list_contacts()
+        await api.list_contacts()
+        assert transport.closed == 0
+        await api.close()
+        assert transport.closed == 1
+
+    asyncio.run(scenario())
+
+
 def answer(status: int, **kwargs):
     return lambda request: httpx.Response(status, **kwargs)
 

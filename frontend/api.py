@@ -106,11 +106,19 @@ def _refused_fields(response: httpx.Response) -> tuple[str, ...]:
 
 
 class ContactsApi:
-    """Holds only configuration, so one instance is safe to share between sessions."""
+    """One instance, and its one HTTP client, serves every session until it is closed.
+
+    Building a client stops the whole server for about half a second. This one must hold nothing of
+    a session: a cookie or a credential set on it would go out with every user's requests.
+    """
 
     def __init__(self, base_url: str, transport: httpx.AsyncBaseTransport | None = None) -> None:
-        self._base_url = httpx.URL(base_url)
-        self._transport = transport
+        self._client = httpx.AsyncClient(
+            base_url=base_url, transport=transport, timeout=TIMEOUT_SECONDS
+        )
+
+    async def close(self) -> None:
+        await self._client.aclose()
 
     async def list_contacts(self) -> ContactList:
         response = await self._send("GET", CONTACTS_PATH, expected=200)
@@ -145,10 +153,7 @@ class ContactsApi:
         body: dict[str, object] | None = None,
     ) -> httpx.Response:
         try:
-            async with httpx.AsyncClient(
-                base_url=self._base_url, transport=self._transport, timeout=TIMEOUT_SECONDS
-            ) as client:
-                response = await client.request(method, path, json=body)
+            response = await self._client.request(method, path, json=body)
         except (
             # The request was never sent.
             httpx.ConnectError,

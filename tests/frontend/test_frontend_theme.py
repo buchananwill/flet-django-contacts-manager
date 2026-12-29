@@ -34,21 +34,3 @@ def test_text_is_readable_on_every_surface_and_over_its_monogram(surface):
     assert contrast(field, text) >= 4.5
     over_monogram = [f + (t - f) * theme.MONOGRAM_TINT for f, t in zip(field, text, strict=True)]
     assert contrast(over_monogram, text) >= 4.5
-
-
-@pytest.mark.parametrize(
-    ("name", "letter"),
-    [("ada", "A"), ("Édith", "E"), (" bo", "B"), ("7 Oaks", "#"), ("ßen", "S"), ("Жанна", "Ж")],
-)
-def test_contacts_are_filed_by_the_letter_they_start_with(name, letter):
-    assert theme.initial_of(name) == letter
-
-
-@pytest.mark.parametrize(
-    ("width", "height"), [(320, 568), (390, 844), (719, 900), (720, 500), (1280, 800), (1920, 1080)]
-)
-def test_the_window_is_filled_without_scrolling_sideways(width, height):
-    layout = theme.layout_for(width, height)
-    beside = 0 if layout.compact else layout.panel_width
-    assert beside + layout.columns * layout.tile_width == width
-    assert layout.compact or layout.tile_height >= theme.LEAST_TILE_HEIGHT

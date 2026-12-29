@@ -174,7 +174,7 @@ def test_update_with_another_version_is_a_conflict(client, version):
     response = put(client, contact.id, {"name": "Grace", "version": version})
 
     assert response.status_code == 409
-    assert response.json() == {"detail": "Contact was changed by someone else."}
+    assert response.json() == {"detail": "Contact has changed since this version."}
     assert rows() == before
 
 

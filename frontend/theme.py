@@ -1,14 +1,12 @@
-"""Every colour, font, radius, spacing and motion value of the page. A client's brand changes only
-this file.
+"""Every colour, font, radius, spacing and motion value of the page. A client's brand changes this
+file and the files in frontend/assets: the fonts, the loading image and the tab icon.
 
 The look is a cloth-bound address book. The panel is its cover and the contacts are its ruled
 pages. Each letter has a bookcloth, which colours its plate, the rule on its contacts, and the
 panel while one of them is open.
 """
 
-import unicodedata
 from dataclasses import dataclass
-from math import ceil, floor
 
 import flet as ft
 
@@ -35,10 +33,12 @@ GILDED = Swatch(field=GILT, text=INK)
 INKED = Swatch(field=INK, text=IVORY)
 ALARM = Swatch(field="#7B1C22", text=IVORY)
 RULE = "#CDBF9F"
+# Written and drawn on the cover beside its text.
+COVER_ACCENT = GILT
 
 # Neighbours in the alphabet are neighbours on the page, so the order keeps like colours apart.
 LETTER_CLOTHS = (
-    Swatch(field="#7B1C22", text=IVORY),
+    ALARM,
     Swatch(field="#1B3158", text=IVORY),
     Swatch(field="#D9A032", text=INK),
     Swatch(field="#17573F", text=IVORY),
@@ -47,7 +47,6 @@ LETTER_CLOTHS = (
     Swatch(field="#53264A", text=IVORY),
     Swatch(field="#5C5A1F", text=IVORY),
 )
-OTHER_INITIAL = "#"
 NEW_MONOGRAM = "&"
 
 TEXT_FONT = "Text"
@@ -79,6 +78,13 @@ LETTER_OF_WIDTH = 0.64
 LETTER_SIZE = 42
 MONOGRAM_SHARE = 1.05
 MONOGRAM_TINT = 0.12
+# The width a count takes beyond its digits, in digits, and the fewest it is sized for.
+COUNT_MARGIN = 0.4
+COUNT_LEAST_DIGITS = 2
+# What the rest of the cover needs of a window's height, and the sentence that may join it.
+COVER_RESERVE = 300
+TRUNCATED_RESERVE = 60
+COUNT_LEAST_SIZE = 24
 
 RADIUS = 2
 FOCUS_WIDTH = 3
@@ -88,28 +94,42 @@ FRAME_WIDTH = 1.5
 HOVER_TINT = 0.12
 PRESSED_TINT = 0.22
 DISABLED_TINT = 0.5
+SELECTION_TINT = 0.6
+SCROLLBAR_TINT = 0.5
+SCROLLBAR_WIDTH = 6
+BARRIER_TINT = 0.6
 # Reached slowly, so a quick request does not make the pages flicker.
 BUSY_OPACITY = 0.45
-BARRIER = ft.Colors.with_opacity(0.6, INK)
 
 LINE_GAP = 2
 GAP = 8
 FIELD_GAP = 14
 SECTION_GAP = 20
+ROW_GAP = 10
 TILE_PADDING = ft.Padding(left=20, top=16, right=8, bottom=6)
 # The right margin of a tile, less what its padding leaves for the buttons to overhang.
-TEXT_MARGIN = ft.Margin.only(right=12)
-CLOTH_RULE_MARGIN = ft.Margin.only(top=GAP, bottom=GAP, right=12)
+TEXT_RIGHT = 12
+TEXT_MARGIN = ft.Margin.only(right=TEXT_RIGHT)
+CLOTH_RULE_MARGIN = ft.Margin.only(top=GAP, bottom=GAP, right=TEXT_RIGHT)
 COMPACT_TILE_PADDING = ft.Padding(left=14, top=0, right=4, bottom=0)
 FRAME_INSET = 14
 PLATE_INSET = 10
 PANEL_PADDING = 22
 COMPACT_PADDING = 20
+# Beside the pages, Tab takes the panel's controls from the left, and a field counts from its text.
+# So the button in a notice starts level with that text, and the form's own buttons just after it.
+NOTICE_PADDING = 16
+ACTIONS_INSET = 17
+BUTTON_PADDING = 20
 STATEMENT_PADDING = 48
 TARGET = 44
 BUTTON_HEIGHT = 56
 ICON_SIZE = 21
+# The strip at the edge of the pages that the keyboard meets before the contacts.
+EDGE_WIDTH = 8
 
+# Long enough for the browser to draw one update before the next.
+DRAWN_SECONDS = 0.1
 SLIDE_SECONDS = 0.42
 SLIDE = ft.Animation(
     ft.Duration(milliseconds=round(SLIDE_SECONDS * 1000)), ft.AnimationCurve.EASE_OUT_CUBIC
@@ -136,52 +156,12 @@ COMPACT_MASTHEAD_HEIGHT = 104
 LETTER_GUTTER = 60
 IDEAL_TILE_WIDTH = 300
 LEAST_TILE_HEIGHT = 178
+# The letters shown on a phone while there are no contacts.
+COMPACT_LETTER_COLUMNS = 3
 
 
-@dataclass(frozen=True)
-class Layout:
-    compact: bool
-    panel_width: float
-    columns: int
-    tile_width: float
-    tile_height: float
-    page_height: float
-
-
-def layout_for(width: float, height: float) -> Layout:
-    if width < COMPACT_BELOW:
-        return Layout(
-            compact=True,
-            panel_width=width,
-            columns=1,
-            tile_width=width,
-            tile_height=COMPACT_TILE_HEIGHT,
-            page_height=height - COMPACT_MASTHEAD_HEIGHT,
-        )
-    pages_width = width - (WIDE_PANEL_WIDTH if width >= WIDE_FROM else PANEL_WIDTH)
-    columns = max(1, round(pages_width / IDEAL_TILE_WIDTH))
-    # Tiles start on whole pixels, or a hairline shows between them; the panel takes the rest.
-    tile_width = pages_width // columns
-    # A whole number of rows fills the window, so no contact is cut off at rest.
-    rows = max(1, floor(height / LEAST_TILE_HEIGHT))
-    return Layout(
-        compact=False,
-        panel_width=width - tile_width * columns,
-        columns=columns,
-        tile_width=tile_width,
-        tile_height=max(LEAST_TILE_HEIGHT, ceil(height / rows)),
-        page_height=height,
-    )
-
-
-def initial_of(name: str) -> str:
-    """The letter a contact is filed under: accents are ignored, and digits share one."""
-    initial = unicodedata.normalize("NFKD", name.strip())[:1].upper()[:1]
-    return initial if initial.isalpha() else OTHER_INITIAL
-
-
-def cloth_of(name: str) -> Swatch:
-    return LETTER_CLOTHS[(ord(initial_of(name)) - ord("A")) % len(LETTER_CLOTHS)]
+def cloth_of(letter: str) -> Swatch:
+    return LETTER_CLOTHS[(ord(letter) - ord("A")) % len(LETTER_CLOTHS)]
 
 
 def page_theme() -> ft.Theme:
@@ -194,16 +174,47 @@ def page_theme() -> ft.Theme:
             surface=PAPER.field,
             on_surface=PAPER.text,
         ),
-        scrollbar_theme=ft.ScrollbarTheme(thumb_color=tint(INK, 0.5), radius=RADIUS, thickness=6),
-        tooltip_theme=ft.TooltipTheme(
-            text_style=style(TEXT_FONT, BODY_SIZE, IVORY),
-            decoration=ft.BoxDecoration(bgcolor=INK, border_radius=RADIUS),
+        scrollbar_theme=ft.ScrollbarTheme(
+            thumb_color=tint(PAPER.text, SCROLLBAR_TINT), radius=RADIUS, thickness=SCROLLBAR_WIDTH
         ),
+        tooltip_theme=ft.TooltipTheme(
+            text_style=body(INKED.text),
+            decoration=ft.BoxDecoration(bgcolor=INKED.field, border_radius=RADIUS),
+        ),
+        dialog_theme=ft.DialogTheme(
+            barrier_color=tint(INK, BARRIER_TINT),
+            shape=ft.RoundedRectangleBorder(radius=RADIUS),
+        ),
+        snackbar_theme=ft.SnackBarTheme(
+            bgcolor=INKED.field,
+            close_icon_color=INKED.text,
+            content_text_style=strong(INKED.text),
+            shape=ft.RoundedRectangleBorder(radius=RADIUS),
+            elevation=0,
+            show_close_icon=True,
+        ),
+        progress_indicator_theme=ft.ProgressIndicatorTheme(color=COVER_ACCENT),
     )
 
 
 def style(font: str, size: float, color: str, line_height: float = BODY_LINES) -> ft.TextStyle:
     return ft.TextStyle(font_family=font, size=size, color=color, height=line_height)
+
+
+def body(color: str) -> ft.TextStyle:
+    return style(TEXT_FONT, BODY_SIZE, color)
+
+
+def strong(color: str) -> ft.TextStyle:
+    return style(STRONG_FONT, BODY_SIZE, color)
+
+
+def lead(color: str) -> ft.TextStyle:
+    return style(TEXT_FONT, FIELD_SIZE, color)
+
+
+def name(size: float, color: str) -> ft.TextStyle:
+    return style(NAME_FONT, size, color, TIGHT_LINES)
 
 
 def display(size: float, color: str) -> ft.TextStyle:
@@ -249,7 +260,7 @@ def _button(ink: str, fill: str, *, disabled_ink: str, disabled_fill: str) -> ft
         shape=ft.RoundedRectangleBorder(radius=RADIUS),
         text_style=ft.TextStyle(font_family=STRONG_FONT, size=FIELD_SIZE),
         elevation=0,
-        padding=ft.Padding.symmetric(horizontal=20),
+        padding=ft.Padding.symmetric(horizontal=BUTTON_PADDING),
     )
 
 
@@ -282,20 +293,33 @@ def icon_button(ink: str) -> ft.ButtonStyle:
     )
 
 
+def edge_button() -> ft.ButtonStyle:
+    """Unseen until the keyboard reaches it, and then plain against whatever is on either side."""
+    return ft.ButtonStyle(
+        bgcolor=_by_state(ft.Colors.TRANSPARENT, ft.Colors.TRANSPARENT)
+        | {ft.ControlState.FOCUSED: INKED.field},
+        side={ft.ControlState.FOCUSED: ft.BorderSide(FRAME_WIDTH, INKED.text)},
+        overlay_color=ft.Colors.TRANSPARENT,
+        shape=ft.RoundedRectangleBorder(radius=0),
+        elevation=0,
+        padding=0,
+    )
+
+
 def paint_field(field: ft.TextField) -> None:
     """A paper label on the cloth. Its focus line is ink, which stands out whatever the cloth."""
     corners = ft.BorderRadius.all(RADIUS)
-    field.text_style = style(STRONG_FONT, FIELD_SIZE, INK)
-    field.label_style = style(TEXT_FONT, BODY_SIZE, INK)
-    field.cursor_color = INK
-    field.selection_color = tint(GILT, 0.6)
+    field.text_style = style(STRONG_FONT, FIELD_SIZE, PAPER.text)
+    field.label_style = body(PAPER.text)
+    field.cursor_color = PAPER.text
+    field.selection_color = tint(GILT, SELECTION_TINT)
     field.filled = True
-    field.fill_color = field.hover_color = IVORY
+    field.fill_color = field.hover_color = PAPER.field
     field.border = {
         ft.ControlState.FOCUSED: ft.UnderlineInputBorder(
-            ft.BorderSide(FOCUS_WIDTH + 1, INK), corners
+            ft.BorderSide(FOCUS_WIDTH + 1, PAPER.text), corners
         ),
-        ft.ControlState.DEFAULT: ft.UnderlineInputBorder(ft.BorderSide(0, IVORY), corners),
+        ft.ControlState.DEFAULT: ft.UnderlineInputBorder(ft.BorderSide(0, PAPER.field), corners),
     }
 
 

@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from functools import partial
 
 import flet as ft
@@ -12,7 +13,6 @@ from frontend.api import (
     Conflict,
     ConnectionLost,
     Contact,
-    ContactDraft,
     ContactList,
     ContactsApi,
     Invalid,
@@ -21,7 +21,19 @@ from frontend.api import (
     TimedOut,
     Unreachable,
 )
-from frontend.contacts_view import contact_tile, empty_pages, framed, letter_plate, statement
+from frontend.contact_form import ContactForm
+from frontend.contacts_view import (
+    contact_tile,
+    delete_dialog,
+    empty_pages,
+    letter_plate,
+    masthead,
+    message_bar,
+    message_margin,
+    statement,
+)
+from frontend.filing import Place, places_of
+from frontend.layout import count_size, layout_for
 
 TIMED_OUT = "The server took too long to answer."
 CONNECTION_LOST = "The connection was lost before the server answered."
@@ -39,7 +51,6 @@ DELETED_ON_SAVE = (
     "save to add it as a new contact."
 )
 ALREADY_DELETED = "{name} has already been deleted."
-NO_UNDO = "This cannot be undone."
 NOT_SHOWN = "This contact is not among those shown, so its current values cannot be loaded."
 REFUSED = "The server refused these details."
 FIELD_REFUSALS = {
@@ -49,6 +60,7 @@ FIELD_REFUSALS = {
 }
 SAVED = "{name} is saved."
 DELETED = "{name} is deleted."
+TO_FIRST = "Contacts. Go to the first."
 PROBLEM_SECONDS = 10
 SUCCESS_SECONDS = 4
 # Used until the browser reports its size.
@@ -79,102 +91,33 @@ class ContactsPage:
         self._page = page
         self._api = api
         self._busy = False
-        self._editing: Contact | None = None
         # The last list loaded, or None when there is nothing to leave on screen during a reload.
         self._listing: ContactList | None = None
+        # Why the last load failed. With no list and no failure, the list is loading.
+        self._failure: str | None = None
         # Set by a reconnect, and cleared by the next request for the list.
         self._list_stale = False
         self._dialog: ft.AlertDialog | None = None
-        self._confirm_button: ft.FilledButton | None = None
+        self._message: ft.SnackBar | None = None
         self._form_open = False
         self._saved_id: int | None = None
-        # The contact on each tile of the pages, or None for a letter.
-        self._places: list[Contact | None] = []
-        self._layout = theme.layout_for(*DEFAULT_SIZE)
+        # What each tile of the pages holds, and the contact drawn as the current one.
+        self._places: list[Place] = []
+        self._marked_id: int | None = None
+        # How far the pages are scrolled, or None when the browser has not said.
+        self._scrolled: float | None = 0
+        # The control that takes focus next, unless the user goes to another first.
+        self._focus_next: ft.TextField | ft.FilledButton | None = None
+        self._layout = layout_for(*DEFAULT_SIZE)
 
-        save = self._save
-        self.heading = ft.Text(max_lines=3, overflow=ft.TextOverflow.ELLIPSIS)
-        self.name_field = ft.TextField(
-            label="Name", capitalization=ft.TextCapitalization.WORDS, on_submit=save
+        self.form = ContactForm(
+            on_save=self._save,
+            on_cancel=self._cancel,
+            on_load_current=partial(self._exclusively, self._load_current),
+            on_field_focus=self._field_focused,
         )
-        self.email_field = ft.TextField(
-            label="Email", keyboard_type=ft.KeyboardType.EMAIL, on_submit=save
-        )
-        self.phone_field = ft.TextField(
-            label="Phone", keyboard_type=ft.KeyboardType.PHONE, on_submit=save
-        )
-        self.notice = ft.Text(
-            style=theme.style(theme.STRONG_FONT, theme.BODY_SIZE, theme.INKED.text)
-        )
-        self.load_current_button = ft.TextButton(
-            "Load current values",
-            style=theme.solid_button(theme.GILDED),
-            height=theme.TARGET,
-            on_click=partial(self._exclusively, self._load_current),
-        )
-        self.notice_area = ft.Container(
-            ft.Column([self.notice, self.load_current_button], spacing=theme.GAP, tight=True),
-            padding=theme.COMPACT_PADDING,
-            bgcolor=theme.INKED.field,
-            border_radius=theme.RADIUS,
-            visible=False,
-        )
-        self.save_button = ft.FilledButton(height=theme.BUTTON_HEIGHT, expand=True, on_click=save)
-        self.cancel_button = ft.TextButton(
-            "Cancel", height=theme.BUTTON_HEIGHT, on_click=self._cancel
-        )
-        self.monogram = ft.Text(no_wrap=True)
-        self._fields = ft.Container(
-            ft.Column(
-                [
-                    ft.Container(
-                        ft.Semantics(content=self.heading, header=True, heading_level=2),
-                        padding=ft.Padding.only(bottom=theme.FIELD_GAP),
-                    ),
-                    self.name_field,
-                    self.email_field,
-                    self.phone_field,
-                    ft.Semantics(
-                        content=ft.Column(
-                            [self.notice_area],
-                            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-                        ),
-                        live_region=True,
-                    ),
-                    ft.Row([self.save_button, self.cancel_button]),
-                ],
-                spacing=theme.FIELD_GAP,
-                scroll=ft.ScrollMode.AUTO,
-                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-            ),
-            left=0,
-            top=0,
-            right=0,
-            bottom=0,
-        )
-        self._sheet_frame = ft.Container(
-            ft.Stack(
-                [
-                    ft.Container(
-                        ft.Semantics(content=self.monogram, exclude_semantics=True),
-                        left=0,
-                        right=0,
-                        bottom=0,
-                        alignment=ft.Alignment.CENTER,
-                    ),
-                    self._fields,
-                ]
-            )
-        )
-        self.form = ft.Container(self._sheet_frame)
-
-        for field in (self.name_field, self.email_field, self.phone_field):
-            theme.paint_field(field)
-
         self.count = ft.Text(no_wrap=True)
-        self.truncated = ft.Text(
-            style=theme.style(theme.TEXT_FONT, theme.BODY_SIZE, theme.COVER.text), visible=False
-        )
+        self.truncated = ft.Text(style=theme.body(theme.COVER.text), visible=False)
         self.new_button = ft.FilledButton(
             "New contact",
             icon=ft.Icons.ADD,
@@ -182,13 +125,30 @@ class ContactsPage:
             height=theme.BUTTON_HEIGHT,
             on_click=partial(self._open_form, None),
         )
+        self.pages = self._new_pages()
+        self.list_area = ft.Container(left=0, top=0, right=0, bottom=0)
+        # Flutter's Tab order takes the topmost control, then the leftmost of all those level with
+        # it. This strip is as tall as the window, so everything in the panel comes before it, and
+        # the contacts come after it. Without it, Tab goes back and forth across the window.
+        self.edge = ft.TextButton(
+            ft.Text(" ", semantics_label=TO_FIRST),
+            style=theme.edge_button(),
+            on_click=self._go_to_first,
+        )
+        self._edge_place = ft.Container(
+            self.edge,
+            left=0,
+            top=0,
+            bottom=0,
+            width=theme.EDGE_WIDTH,
+        )
 
-        self.pages = ft.GridView(spacing=0, run_spacing=0)
-        self.list_area = ft.Container()
-
-        self._masthead = ft.Semantics()
-        self._directory = ft.Semantics(content=self.list_area)
-        self._sheet = ft.Semantics(content=self.form)
+        # Each part is one group to a screen reader, which reads them in the order they lie.
+        self._masthead = ft.Semantics(container=True)
+        self._directory = ft.Semantics(
+            content=ft.Stack([self.list_area, self._edge_place]), container=True
+        )
+        self._sheet = ft.Semantics(content=self.form.control, container=True)
         self._masthead_place = ft.Container(
             self._masthead, left=0, top=0, bgcolor=theme.COVER.field
         )
@@ -199,11 +159,10 @@ class ContactsPage:
             self._sheet, left=0, top=0, bottom=0, animate_offset=theme.SLIDE
         )
         self.root = ft.Stack(
-            [self._directory_place, self._masthead_place, self._sheet_place], expand=True
+            [self._masthead_place, self._directory_place, self._sheet_place], expand=True
         )
-        self._set_editing(None)
-        self._show_notice(None)
         self._arrange()
+        self._show_list()
 
     async def start(self) -> None:
         self._page.title = "Contacts"
@@ -220,6 +179,7 @@ class ContactsPage:
 
     async def _reconnected(self) -> None:
         self._list_stale = True
+        self._scrolled = None
         self._fit()
         await self._exclusively(self._reload)
 
@@ -229,74 +189,49 @@ class ContactsPage:
 
     def _fit(self) -> None:
         width, height = DEFAULT_SIZE
-        layout = theme.layout_for(self._page.width or width, self._page.height or height)
-        if layout != self._layout:
-            self._layout = layout
-            self._arrange()
-            if self._listing is not None:
-                self._show_listing(self._listing)
+        layout = layout_for(self._page.width or width, self._page.height or height)
+        before, self._layout = self._layout, layout
+        if layout == before:
+            return
+        if layout.compact and layout == replace(before, page_height=layout.page_height):
+            # A phone's address bar comes and goes as the user scrolls, and moves nothing.
+            return
+        self._arrange()
+        self._move_message()
+        # Contacts may have moved without the user scrolling.
+        self._scrolled = None
+        if layout.compact != before.compact or not self._places:
+            self._show_list()
+            return
+        self._show_total()
+        if (layout.tile_width, layout.tile_height) != (before.tile_width, before.tile_height):
+            # The grid sizes its tiles, and only a letter is drawn to the size of its own.
+            for index, place in enumerate(self._places):
+                if place.contact is None:
+                    self.pages.controls[index] = self._tile(place)
 
     def _arrange(self) -> None:
         """Place the masthead, the pages and the form for the size of the window."""
         layout = self._layout
         compact = layout.compact
-        title = ft.Semantics(
-            content=ft.Text(
-                "Contacts",
-                style=theme.display(
-                    theme.COMPACT_TITLE_SIZE if compact else layout.panel_width * theme.TITLE_SHARE,
-                    theme.GILT,
-                ),
-                no_wrap=True,
-            ),
-            header=True,
-            heading_level=1,
-        )
-        if compact:
-            self._masthead.content = ft.Row(
-                [
-                    ft.Column(
-                        [title, self.count, self.truncated],
-                        spacing=0,
-                        alignment=ft.MainAxisAlignment.CENTER,
-                        expand=True,
-                    ),
-                    self.new_button,
-                ],
-            )
-        else:
-            self._masthead.content = framed(
-                ft.Column(
-                    [
-                        title,
-                        ft.Container(height=theme.CLOTH_RULE_WIDTH, bgcolor=theme.GILT),
-                        ft.Container(expand=True),
-                        self.count,
-                        self.truncated,
-                        self.new_button,
-                    ],
-                    horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-                    spacing=theme.SECTION_GAP,
-                ),
-                theme.GILT,
-                theme.FRAME_INSET,
-                theme.PANEL_PADDING,
-            )
-        self._masthead_place.padding = ft.Padding.symmetric(
-            horizontal=theme.COMPACT_PADDING if compact else 0
-        )
-        self._fields.padding = theme.COMPACT_PADDING if compact else theme.PANEL_PADDING
-        self._sheet_frame.margin = 0 if compact else theme.FRAME_INSET
+        self._masthead.content = masthead(layout, self.count, self.truncated, self.new_button)
         self._masthead_place.width = self._sheet_place.width = layout.panel_width
         self._masthead_place.height = theme.COMPACT_MASTHEAD_HEIGHT if compact else None
         self._masthead_place.bottom = None if compact else 0
         self._directory_place.left = 0 if compact else layout.panel_width
         self._directory_place.top = theme.COMPACT_MASTHEAD_HEIGHT if compact else 0
-        self.pages.runs_count = layout.columns
-        self.pages.child_aspect_ratio = layout.tile_width / layout.tile_height
-        self._paint_monogram()
-        self._frame_form()
+        self._fit_pages()
+        self.form.fit(layout)
         self._place_form()
+
+    def _new_pages(self) -> ft.GridView:
+        return ft.GridView(
+            spacing=0, run_spacing=0, on_scroll=self._pages_scrolled, scroll_interval=100
+        )
+
+    def _fit_pages(self) -> None:
+        self.pages.runs_count = self._layout.columns
+        self.pages.child_aspect_ratio = self._layout.tile_width / self._layout.tile_height
 
     def _place_form(self) -> None:
         """Slide the form in or out, and close whatever it covers to the keyboard and readers."""
@@ -319,128 +254,102 @@ class ContactsPage:
         self._busy = True
         self._set_available(False)
         try:
-            await action()
-            # A reconnect that found this request in progress is served after it.
-            while self._list_stale:
-                await self._reload()
+            try:
+                await action()
+            finally:
+                # A reconnect that found this request in progress is served after it, however the
+                # request ended.
+                while self._list_stale:
+                    await self._reload()
         finally:
             self._busy = False
             self._set_available(True)
+            self._move_focus()
 
     def _set_available(self, available: bool) -> None:
         self.root.disabled = not available
         self.pages.opacity = 1 if available else theme.BUSY_OPACITY
         self.pages.animate_opacity = theme.BRIGHTEN if available else theme.DIM
         # A dialog lies outside the root. Its Cancel makes no request, so it stays available.
-        if self._confirm_button is not None:
-            self._confirm_button.disabled = not available
+        if self._dialog is not None:
+            _, confirm = self._dialog.actions
+            confirm.disabled = not available
         self._page.update()
 
-    def _set_editing(self, contact: Contact | None) -> None:
-        self._editing = contact
-        self.heading.value = "New contact" if contact is None else "Edit contact"
-        self.save_button.content = "Add contact" if contact is None else "Save"
-        if contact is None:
-            self._cloth, self.monogram.value = theme.COVER, theme.NEW_MONOGRAM
-        else:
-            self._cloth = theme.cloth_of(contact.name)
-            self.monogram.value = theme.initial_of(contact.name)
-        self._paint_form()
+    def _move_focus(self) -> None:
+        if self._focus_next is not None:
+            self._page.run_task(self._focus_when_reachable, self._focus_next)
 
-    def _paint_monogram(self) -> None:
-        self.monogram.style = theme.capital(
-            self._layout.panel_width * theme.MONOGRAM_SHARE,
-            theme.tint(self._cloth.text, theme.MONOGRAM_TINT),
-        )
+    async def _focus_when_reachable(self, control: ft.TextField | ft.FilledButton) -> None:
+        # The browser refuses focus to a control that is still closed to it.
+        await asyncio.sleep(theme.SLIDE_SECONDS)
+        if self._focus_next is not control:
+            return
+        self._focus_next = None
+        await control.focus()
+        if control is self.form.name_field and self.form.editing is not None:
+            # Focus selects the whole name, and the next key would replace it.
+            end = len(control.value or "")
+            control.selection = ft.TextSelection(base_offset=end, extent_offset=end)
+            self._page.update()
+            # Taken back once drawn: the browser applies a selection it holds again whenever it
+            # redraws the field, and is not sent one that equals the last.
+            await asyncio.sleep(theme.DRAWN_SECONDS)
+            control.selection = None
+            self._page.update()
 
-    def _paint_form(self) -> None:
-        ink = self._cloth.text
-        self.form.bgcolor = self._cloth.field
-        self._paint_monogram()
-        self._frame_form()
-        self.heading.style = theme.display(theme.HEADING_SIZE, ink)
-        self.save_button.style = theme.solid_button(self._cloth.inverted)
-        self.cancel_button.style = theme.quiet_button(ink)
-
-    def _frame_form(self) -> None:
-        """The sheet is a cover beside the pages, and a whole screen without a frame on a phone."""
-        self._sheet_frame.border = None if self._layout.compact else theme.frame(self._cloth.text)
-
-    def _fill_form(self, contact: Contact | None) -> None:
-        self._set_editing(contact)
-        values = contact or ContactDraft()
-        self.name_field.value = values.name
-        self.email_field.value = values.email
-        self.phone_field.value = values.phone
-
-    def _show_notice(self, message: str | None, *, offer_current: bool = False) -> None:
-        self.notice.value = message or ""
-        self.notice_area.visible = message is not None
-        self.load_current_button.visible = offer_current
+    def _field_focused(self) -> None:
+        self._focus_next = None
 
     def _open_form(self, contact: Contact | None) -> None:
         if self._busy:
             return
         self._saved_id = None
         # A form already in view changes colour; one sliding in arrives in its own.
-        self.form.animate = theme.FLOOD if self._form_open else theme.NO_MOTION
+        self.form.control.animate = theme.FLOOD if self._form_open else theme.NO_MOTION
         self._form_open = True
-        self._fill_form(contact)
-        self._show_notice(None)
+        self.form.fill(contact)
+        self.form.show_notice(None)
         self._place_form()
         self._mark_current()
         self._page.update()
-        self._page.run_task(self._focus_form)
-
-    async def _focus_form(self) -> None:
-        # The browser refuses focus to a field that is still closed to it.
-        await asyncio.sleep(theme.SLIDE_SECONDS)
-        if not self._form_open:
-            return
-        await self.name_field.focus()
-        if self._editing is not None:
-            # Focus selects the whole name, and the next key would replace it.
-            end = len(self.name_field.value or "")
-            self.name_field.selection = ft.TextSelection(base_offset=end, extent_offset=end)
-            self._page.update()
+        self._focus_next = self.form.name_field
+        self._move_focus()
 
     def _close_form(self) -> None:
         self._form_open = False
-        self._fill_form(None)
-        self._show_notice(None)
+        self.form.fill(None)
+        self.form.show_notice(None)
         self._place_form()
         self._mark_current()
+        self._focus_next = self.new_button
 
     def _cancel(self) -> None:
         if self._busy:
             return
         self._close_form()
         self._page.update()
+        self._move_focus()
 
     async def _save(self) -> None:
         await self._exclusively(self._send_save)
 
     async def _send_save(self) -> None:
-        draft = ContactDraft(
-            name=self.name_field.value or "",
-            email=self.email_field.value or "",
-            phone=self.phone_field.value or "",
-        )
-        editing = self._editing
-        self._show_notice(None)
+        draft, editing = self.form.draft, self.form.editing
+        self.form.show_notice(None)
         try:
             if editing is None:
                 saved = await self._api.create_contact(draft)
             else:
                 saved = await self._api.update_contact(editing.id, editing.version, draft)
         except Conflict:
-            self._show_notice(CHANGED, offer_current=True)
+            self.form.show_notice(CHANGED, offer_current=True)
         except NotFound:
             self._deleted_while_editing()
         except OutcomeUnknown as error:
-            self._show_notice(describe_unknown_write(error))
+            self.form.show_notice(describe_unknown_write(error))
         except ApiError as error:
-            self._show_notice(describe(error))
+            self.form.show_notice(describe(error))
             return
         else:
             await self._show_saved(saved)
@@ -449,35 +358,49 @@ class ContactsPage:
 
     async def _show_saved(self, saved: Contact) -> None:
         """Close the form on the contact it saved: marked, and in view wherever it is now filed."""
-        before = self._place_of(saved.id)
         self._saved_id = saved.id
         self._close_form()
         self._report(SAVED.format(name=saved.name), SUCCESS_SECONDS)
         await self._reload()
-        after = self._place_of(saved.id)
-        if after is not None and after != before:
+        index = self._index_of(saved.id)
+        if index is not None and not self._in_view(index):
             self._page.update()
-            self._page.run_task(self._scroll_to, after)
+            self._page.run_task(self._scroll_to, index)
 
-    async def _scroll_to(self, place: int) -> None:
+    def _pages_scrolled(self, event: ft.OnScrollEvent) -> None:
+        self._scrolled = event.pixels
+
+    def _in_view(self, index: int) -> bool:
+        if self._scrolled is None:
+            return False
+        layout = self._layout
+        top = index // layout.columns * layout.tile_height
+        bottom = self._scrolled + layout.page_height
+        return self._scrolled <= top and top + layout.tile_height <= bottom
+
+    async def _scroll_to(self, index: int) -> None:
         layout = self._layout
         rows = -(-len(self._places) // layout.columns)
         furthest = max(0, rows * layout.tile_height - layout.page_height)
         # One row of context is left above.
-        wanted = (place // layout.columns - 1) * layout.tile_height
+        wanted = (index // layout.columns - 1) * layout.tile_height
         await self.pages.scroll_to(
             offset=min(max(0, wanted), furthest),
             duration=theme.SCROLL,
             curve=theme.SCROLL_CURVE,
         )
 
+    async def _go_to_first(self) -> None:
+        if self._places:
+            await self._scroll_to(0)
+
     def _deleted_while_editing(self) -> None:
         """Keep what was typed, as a new contact."""
-        self._set_editing(None)
-        self._show_notice(DELETED_ON_SAVE)
+        self.form.set_editing(None)
+        self.form.show_notice(DELETED_ON_SAVE)
 
     async def _load_current(self) -> None:
-        editing = self._editing
+        editing = self.form.editing
         if editing is None:
             return
         listing = await self._reload()
@@ -485,95 +408,93 @@ class ContactsPage:
             return
         current = next((item for item in listing.items if item.id == editing.id), None)
         if current is not None:
-            self._fill_form(current)
-            self._show_notice(None)
+            self.form.fill(current)
+            self.form.show_notice(None)
         elif listing.is_truncated:
-            self._show_notice(NOT_SHOWN)
+            self.form.show_notice(NOT_SHOWN)
         else:
             self._deleted_while_editing()
 
     async def _reload(self) -> ContactList | None:
         self._list_stale = False
         # Tiles already shown stay while new ones load, so the page does not jump to the top.
-        if self._listing is None:
-            ring = ft.ProgressRing(color=theme.GILT)
-            self.list_area.content = statement(LOADING, "", theme.COVER, self._layout, ring)
+        entering = self._listing is None
+        if entering:
+            self._failure = None
+            self._show_list()
             self._page.update()
         try:
-            listing = await self._api.list_contacts()
+            self._listing = await self._api.list_contacts()
         except ApiError as error:
-            self._listing = None
-            self._show_total(None)
-            self.list_area.content = self._failure(describe(error))
-            return None
-        entering = self._listing is None
-        self._listing = listing
-        self._show_listing(listing)
+            self._listing, self._failure = None, describe(error)
+        self._show_list()
         if entering:
+            self._scrolled = 0
             await self._play_entrance()
-        return listing
+        return self._listing
 
-    def _failure(self, reason: str) -> ft.Container:
-        retry = ft.FilledButton(
-            "Retry",
-            icon=ft.Icons.REFRESH,
-            style=theme.solid_button(theme.PAPER),
-            height=theme.BUTTON_HEIGHT,
-            on_click=partial(self._exclusively, self._reload),
-        )
-        return statement(LOAD_FAILED, reason, theme.ALARM, self._layout, retry)
-
-    def _show_listing(self, listing: ContactList) -> None:
-        self._show_total(listing)
-        self._places = []
-        initial = None
-        for contact in listing.items:
-            if theme.initial_of(contact.name) != initial and not self._layout.compact:
-                self._places.append(None)
-            initial = theme.initial_of(contact.name)
-            self._places.append(contact)
-        self.pages.controls = [self._tile(place) for place in range(len(self._places))]
-        if listing.items:
+    def _show_list(self) -> None:
+        """Draw the state the list is in: loading, failed, empty or its contacts."""
+        self._show_total()
+        layout, listing = self._layout, self._listing
+        contacts = () if listing is None else listing.items
+        self._places = list(places_of(contacts, plates=not layout.compact))
+        self._marked_id = self._current_id
+        if self.list_area.content is not self.pages:
+            # Flet compares a grid that comes back with the tiles it left with, and freezes each
+            # new tile that has the key of an old one, so that its entrance would raise.
+            self.pages = self._new_pages()
+            self._fit_pages()
+        self.pages.controls = [self._tile(place) for place in self._places]
+        self._edge_place.visible = bool(contacts) and not layout.compact
+        if contacts:
             self.list_area.content = self.pages
-        else:
+        elif listing is not None:
             message = statement(
-                NO_CONTACTS, NO_CONTACTS_DETAIL, theme.PAPER, self._layout, expand=False
+                NO_CONTACTS, NO_CONTACTS_DETAIL, theme.PAPER, compact=layout.compact, expand=False
             )
-            self.list_area.content = empty_pages(message, self._layout)
+            self.list_area.content = empty_pages(message, layout)
+        elif self._failure is not None:
+            retry = ft.FilledButton(
+                "Retry",
+                icon=ft.Icons.REFRESH,
+                style=theme.solid_button(theme.PAPER),
+                height=theme.BUTTON_HEIGHT,
+                on_click=partial(self._exclusively, self._reload),
+            )
+            self.list_area.content = statement(
+                LOAD_FAILED, self._failure, theme.ALARM, compact=layout.compact, action=retry
+            )
+        else:
+            self.list_area.content = statement(
+                LOADING, "", theme.COVER, compact=layout.compact, action=ft.ProgressRing()
+            )
 
-    def _show_total(self, listing: ContactList | None) -> None:
-        total = "" if listing is None else str(listing.total)
-        size = (
-            theme.COMPACT_TITLE_SIZE
-            if self._layout.compact
-            else self._layout.panel_width / max(2, len(total) + 0.4)
-        )
-        self.count.value = total
-        self.count.style = theme.capital(size, theme.COVER.text)
-        self.count.semantics_label = f"{total} contacts"
-        self.truncated.visible = listing is not None and listing.is_truncated
-        # On a phone there is room for the total or for the sentence that holds it.
-        self.count.visible = not (self._layout.compact and self.truncated.visible)
-        if listing is not None:
-            self.truncated.value = TRUNCATED.format(shown=len(listing.items), total=total)
+    def _show_total(self) -> None:
+        listing = self._listing
+        if listing is None:
+            self.count.visible = self.truncated.visible = False
+            return
+        total = str(listing.total)
+        self.truncated.visible = listing.is_truncated
+        self.truncated.value = TRUNCATED.format(shown=len(listing.items), total=total)
+        size = count_size(self._layout, len(total), truncated=listing.is_truncated)
+        self.count.visible = size is not None
+        if size is not None:
+            self.count.value = total
+            self.count.semantics_label = f"{total} contact{'' if listing.total == 1 else 's'}"
+            self.count.style = theme.capital(size, theme.COVER.text)
 
-    def _tile(self, place: int) -> ft.Container:
-        contact = self._places[place]
+    def _tile(self, place: Place) -> ft.Container:
+        contact = place.contact
         if contact is None:
-            return letter_plate(
-                theme.initial_of(self._places[place + 1].name),
-                self._layout.tile_width,
-                self._layout.tile_height,
-            )
-        previous = self._places[place - 1] if place else None
+            return letter_plate(place.letter, self._layout.tile_width, self._layout.tile_height)
         return contact_tile(
             contact,
-            layout=self._layout,
-            leads_letter=previous is None
-            or theme.initial_of(previous.name) != theme.initial_of(contact.name),
-            is_current=contact.id == self._current_id,
-            # Tab goes across the window, so it would leave the form for the contacts beside it.
-            takes_focus=not self._form_open,
+            place.letter,
+            compact=self._layout.compact,
+            leads_letter=place.leads_letter,
+            is_current=contact.id == self._marked_id,
             on_edit=partial(self._open_form, contact),
             on_delete=partial(self._ask_delete, contact),
         )
@@ -581,25 +502,31 @@ class ContactsPage:
     @property
     def _current_id(self) -> int | None:
         """The contact being edited, or else the one just saved."""
-        return self._saved_id if self._editing is None else self._editing.id
+        editing = self.form.editing
+        return self._saved_id if editing is None else editing.id
 
-    def _place_of(self, contact_id: int) -> int | None:
+    def _index_of(self, contact_id: int | None) -> int | None:
         return next(
             (
-                place
-                for place, contact in enumerate(self._places)
-                if contact is not None and contact.id == contact_id
+                index
+                for index, place in enumerate(self._places)
+                if place.contact is not None and place.contact.id == contact_id
             ),
             None,
         )
 
     def _mark_current(self) -> None:
-        for place in range(len(self._places)):
-            self.pages.controls[place] = self._tile(place)
+        before, self._marked_id = self._marked_id, self._current_id
+        if before == self._marked_id:
+            return
+        for contact_id in (before, self._marked_id):
+            index = self._index_of(contact_id)
+            if index is not None:
+                self.pages.controls[index] = self._tile(self._places[index])
 
     async def _play_entrance(self) -> None:
-        for place, tile in enumerate(self.pages.controls):
-            row, column = divmod(place, self._layout.columns)
+        for index, tile in enumerate(self.pages.controls):
+            row, column = divmod(index, self._layout.columns)
             tile.opacity, tile.offset = 0, ft.Offset(0, theme.ENTRANCE_RISE)
             tile.animate_opacity = tile.animate_offset = theme.entrance(row + column)
         self._page.update()
@@ -610,47 +537,14 @@ class ContactsPage:
     def _ask_delete(self, contact: Contact) -> None:
         if self._busy or (self._dialog is not None and self._dialog.open):
             return
-        cloth = theme.cloth_of(contact.name)
-        dialog = ft.AlertDialog(
-            modal=True,
-            title=ft.Text(
-                f"Delete {contact.name}?",
-                style=theme.style(
-                    theme.NAME_FONT, theme.COMPACT_STATEMENT_SIZE, cloth.text, theme.TIGHT_LINES
-                ),
-            ),
-            content=ft.Text(
-                NO_UNDO, style=theme.style(theme.TEXT_FONT, theme.FIELD_SIZE, cloth.text)
-            ),
-            bgcolor=cloth.field,
-            barrier_color=theme.BARRIER,
-            shape=ft.RoundedRectangleBorder(radius=theme.RADIUS),
-            scrollable=True,
+        self._dialog = delete_dialog(
+            contact, cancel=self._page.pop_dialog, confirm=partial(self._delete_confirmed, contact)
         )
-        self._confirm_button = ft.FilledButton(
-            "Delete",
-            style=theme.solid_button(theme.PAPER),
-            height=theme.BUTTON_HEIGHT,
-            on_click=partial(self._delete_confirmed, dialog, contact),
-        )
-        dialog.actions = [
-            ft.TextButton(
-                "Cancel",
-                style=theme.quiet_button(cloth.text),
-                height=theme.BUTTON_HEIGHT,
-                on_click=self._dismiss_dialog,
-            ),
-            self._confirm_button,
-        ]
-        self._dialog = dialog
-        self._page.show_dialog(dialog)
+        self._page.show_dialog(self._dialog)
 
-    def _dismiss_dialog(self) -> None:
-        self._page.pop_dialog()
-
-    async def _delete_confirmed(self, dialog: ft.AlertDialog, contact: Contact) -> None:
+    async def _delete_confirmed(self, contact: Contact) -> None:
         # A closed dialog has already been answered.
-        if dialog.open:
+        if self._dialog is not None and self._dialog.open:
             await self._exclusively(partial(self._delete, contact))
 
     async def _delete(self, contact: Contact) -> None:
@@ -659,7 +553,7 @@ class ContactsPage:
             await self._api.delete_contact(contact.id)
         except NotFound:
             self._report(ALREADY_DELETED.format(name=contact.name), PROBLEM_SECONDS)
-            self._close_form_of(contact)
+            self._contact_gone(contact)
         except OutcomeUnknown as error:
             self._report(describe_unknown_write(error), PROBLEM_SECONDS)
         except ApiError as error:
@@ -667,31 +561,26 @@ class ContactsPage:
             return
         else:
             self._report(DELETED.format(name=contact.name), SUCCESS_SECONDS)
-            self._close_form_of(contact)
+            self._contact_gone(contact)
         await self._reload()
 
-    def _close_form_of(self, contact: Contact) -> None:
-        if self._editing is not None and self._editing.id == contact.id:
+    def _contact_gone(self, contact: Contact) -> None:
+        if self.form.editing is not None and self.form.editing.id == contact.id:
             self._close_form()
+        elif not self._form_open:
+            # The button that opened the dialog goes with its contact.
+            self._focus_next = self.new_button
+
+    def _move_message(self) -> None:
+        """Keep a message beside the panel. The browser does not move one that is showing."""
+        shown = self._message
+        if shown is None or not shown.open:
+            return
+        # The panel's width also varies by a few pixels, which needs no move.
+        if abs(message_margin(self._layout).left - shown.margin.left) > theme.GAP:
+            shown.open = False
+            self._report(shown.content.value, shown.duration.seconds)
 
     def _report(self, message: str, seconds: int) -> None:
-        """Show over the contacts, so it is seen however far they are scrolled."""
-        beside = 0 if self._layout.compact else self._layout.panel_width
-        self._page.show_dialog(
-            ft.SnackBar(
-                ft.Text(
-                    message,
-                    style=theme.style(theme.STRONG_FONT, theme.BODY_SIZE, theme.INKED.text),
-                    max_lines=4,
-                    overflow=ft.TextOverflow.ELLIPSIS,
-                ),
-                bgcolor=theme.INKED.field,
-                close_icon_color=theme.INKED.text,
-                shape=ft.RoundedRectangleBorder(radius=theme.RADIUS),
-                elevation=0,
-                behavior=ft.SnackBarBehavior.FLOATING,
-                margin=ft.Margin(left=beside + theme.GAP, top=0, right=theme.GAP, bottom=theme.GAP),
-                show_close_icon=True,
-                duration=ft.Duration(seconds=seconds),
-            )
-        )
+        self._message = message_bar(message, seconds, self._layout)
+        self._page.show_dialog(self._message)

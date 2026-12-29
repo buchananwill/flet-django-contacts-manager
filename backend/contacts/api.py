@@ -9,7 +9,7 @@ from contacts.schemas import ContactIn, ContactList, ContactOut, ContactUpdate
 
 LIST_LIMIT = 200
 NOT_FOUND = "Contact not found."
-STALE_VERSION = "Contact was changed by someone else."
+STALE_VERSION = "Contact has changed since this version."
 
 router = Router()
 
