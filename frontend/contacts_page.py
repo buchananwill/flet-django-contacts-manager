@@ -60,6 +60,7 @@ FIELD_REFUSALS = {
 }
 SAVED = "{name} is saved."
 DELETED = "{name} is deleted."
+COPIED = "Copied {value}"
 TO_FIRST = "Contacts. Go to the first."
 PROBLEM_SECONDS = 10
 SUCCESS_SECONDS = 4
@@ -497,6 +498,7 @@ class ContactsPage:
             is_current=contact.id == self._marked_id,
             on_edit=partial(self._open_form, contact),
             on_delete=partial(self._ask_delete, contact),
+            on_copied=self._copied,
         )
 
     @property
@@ -533,6 +535,9 @@ class ContactsPage:
         await asyncio.sleep(theme.ENTRANCE_DELAY_SECONDS)
         for tile in self.pages.controls:
             tile.opacity, tile.offset = 1, ft.Offset(0, 0)
+
+    def _copied(self, value: str) -> None:
+        self._report(COPIED.format(value=value), SUCCESS_SECONDS)
 
     def _ask_delete(self, contact: Contact) -> None:
         if self._busy or (self._dialog is not None and self._dialog.open):
@@ -578,9 +583,11 @@ class ContactsPage:
             return
         # The panel's width also varies by a few pixels, which needs no move.
         if abs(message_margin(self._layout).left - shown.margin.left) > theme.GAP:
-            shown.open = False
             self._report(shown.content.value, shown.duration.seconds)
 
     def _report(self, message: str, seconds: int) -> None:
+        # A message waits for the one before it to end, unless that one is closed.
+        if self._message is not None:
+            self._message.open = False
         self._message = message_bar(message, seconds, self._layout)
         self._page.show_dialog(self._message)

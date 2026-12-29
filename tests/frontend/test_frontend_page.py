@@ -10,6 +10,7 @@ import asyncio
 import flet as ft
 import msgpack
 import pytest
+from flet.controls.context import _context_page
 from flet.controls.object_patch import Operation
 from flet.messaging.connection import Connection
 from flet.messaging.protocol import MessageAction, configure_encode_object_for_msgpack
@@ -118,6 +119,8 @@ class FakeClient(Connection):
         self.loop = asyncio.get_running_loop()
         self.pubsubhub = PubSubHub()
         self.session = Session(self)
+        # Flet sets this around a session's start and each of its events.
+        _context_page.set(self.session.page)
         self.tree = {}
         self.scrolls = []
         self.focused = []
@@ -333,7 +336,7 @@ async def reconnect(view):
 
 def row_button(view, row, index):
     tile = [tile for tile in view.pages.controls if tile.key][row]
-    return [control for control in controls_in(tile) if getattr(control, "on_click", None)][index]
+    return [control for control in controls_in(tile) if isinstance(control, ft.IconButton)][index]
 
 
 def resize(view, width, height=800):
@@ -908,6 +911,30 @@ async def test_each_row_shows_its_email_and_phone():
     ada, cy = tiles_shown(view)
     assert texts_in(ada) == ["Ada", "ada@example.org", "111"]
     assert texts_in(cy) == ["Cy"]
+
+
+def copy_targets(view):
+    return [
+        control
+        for tile in view.pages.controls
+        for control in controls_in(tile)
+        if isinstance(control, ft.Container) and control.action
+    ]
+
+
+@pytest.mark.parametrize("width", [DESKTOP, PHONE])
+async def test_an_email_or_phone_is_copied_by_the_browser_and_said_to_be(width):
+    view = await started(FakeApi(items=(ADA, Contact(3, "Cy", "", "", 1))), width)
+    # A contact with neither has nothing to press.
+    email, phone = copy_targets(view)
+    for target, value in ((email, "ada@example.org"), (phone, "111")):
+        action = browser(view, target)["action"]
+        assert (action["method"], action["args"]) == ("set", {"data": value})
+        [text] = [node for node in nodes(browser(view, target)) if node.get("_c") == "Text"]
+        assert text["semantics_label"] == f"Copy {value}"
+        await click(view, target)
+        # The second replaces the first, which would otherwise hold it back.
+        assert messages(view) == [f"Copied {value}"]
 
 
 async def test_the_prompt_and_message_of_a_delete_reach_the_browser():

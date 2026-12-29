@@ -168,6 +168,7 @@ def page_theme() -> ft.Theme:
     return ft.Theme(
         font_family=TEXT_FONT,
         scaffold_bgcolor=PAPER.field,
+        focus_color=tint(GILT, SELECTION_TINT),
         color_scheme=ft.ColorScheme(
             primary=COVER.field,
             on_primary=COVER.text,

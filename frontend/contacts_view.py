@@ -1,6 +1,7 @@
 """How contacts and the states of the list are drawn. Nothing here holds state or makes requests."""
 
 from collections.abc import Callable
+from functools import partial
 from string import ascii_uppercase
 
 import flet as ft
@@ -12,6 +13,7 @@ from frontend.layout import Layout
 from frontend.theme import Swatch
 
 type Handler = Callable[[], object]
+type CopyHandler = Callable[[str], object]
 
 NO_UNDO = "This cannot be undone."
 
@@ -43,6 +45,21 @@ def _page_rules(*, right: bool) -> ft.Border:
 
 def _line(text: str, style: ft.TextStyle, max_lines: int) -> ft.Text:
     return ft.Text(text, style=style, max_lines=max_lines, overflow=ft.TextOverflow.ELLIPSIS)
+
+
+def _copyable(value: str, ink: str, max_lines: int, on_copied: CopyHandler) -> ft.Semantics:
+    """A line that copies itself. The browser does it, as Safari allows only during the click."""
+    line = _line(value, theme.body(ink), max_lines)
+    line.semantics_label = f"Copy {value}"
+    target = ft.Container(
+        line,
+        ink=True,
+        border_radius=theme.RADIUS,
+        tooltip=ft.Tooltip(message="Copy", exclude_from_semantics=True),
+        action=ft.CopyToClipboard(value),
+        on_click=partial(on_copied, value),
+    )
+    return ft.Semantics(content=target, button=True)
 
 
 def framed(
@@ -82,6 +99,7 @@ def contact_tile(
     is_current: bool,
     on_edit: Handler,
     on_delete: Handler,
+    on_copied: CopyHandler,
 ) -> ft.Container:
     """A contact on the ruled page, or on the cloth of its letter while it is the current one."""
     cloth = theme.cloth_of(letter)
@@ -91,10 +109,12 @@ def contact_tile(
         _tile_action(ft.Icons.DELETE_OUTLINE, "Delete", contact, surface.text, on_delete),
     ]
     if compact:
-        tile = _compact_tile(contact, letter if leads_letter else None, cloth, surface, actions)
+        tile = _compact_tile(
+            contact, letter if leads_letter else None, cloth, surface, actions, on_copied
+        )
     else:
         rule = surface.text if is_current else cloth.field
-        tile = _page_tile(contact, rule, surface, actions)
+        tile = _page_tile(contact, rule, surface, actions, on_copied)
     tile.key = str(contact.id)
     return tile
 
@@ -105,13 +125,14 @@ def _compact_tile(
     cloth: Swatch,
     surface: Swatch,
     actions: list[ft.IconButton],
+    on_copied: CopyHandler,
 ) -> ft.Container:
     ink = surface.text
-    details = [_line(contact.name, theme.name(theme.COMPACT_NAME_SIZE, ink), 2)]
+    details: list[ft.Control] = [_line(contact.name, theme.name(theme.COMPACT_NAME_SIZE, ink), 2)]
     if contact.email:
-        details.append(_line(contact.email, theme.body(ink), 2))
+        details.append(_copyable(contact.email, ink, 2, on_copied))
     if contact.phone:
-        details.append(_line(contact.phone, theme.body(ink), 1))
+        details.append(_copyable(contact.phone, ink, 1, on_copied))
     tab = ft.Container(
         _letter(letter, theme.LETTER_SIZE, cloth.text) if letter else None,
         width=theme.LETTER_GUTTER,
@@ -143,15 +164,22 @@ def _compact_tile(
 
 
 def _page_tile(
-    contact: Contact, rule: str, surface: Swatch, actions: list[ft.IconButton]
+    contact: Contact,
+    rule: str,
+    surface: Swatch,
+    actions: list[ft.IconButton],
+    on_copied: CopyHandler,
 ) -> ft.Container:
     ink = surface.text
     name = _line(contact.name, theme.name(theme.NAME_SIZE, ink), 2)
-    email = _line(contact.email, theme.body(ink), 2)
-    email.visible = bool(contact.email)
-    name.margin = email.margin = theme.TEXT_MARGIN
-    phone = _line(contact.phone, theme.body(ink), 1)
-    phone.expand = True
+    name.margin = theme.TEXT_MARGIN
+    email = ft.Container(
+        _copyable(contact.email, ink, 2, on_copied) if contact.email else None,
+        margin=theme.TEXT_MARGIN,
+    )
+    phone = ft.Container(
+        _copyable(contact.phone, ink, 1, on_copied) if contact.phone else None, expand=True
+    )
     cloth_rule = ft.Container(
         height=theme.CLOTH_RULE_WIDTH, bgcolor=rule, margin=theme.CLOTH_RULE_MARGIN
     )

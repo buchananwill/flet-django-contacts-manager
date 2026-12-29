@@ -91,6 +91,10 @@ tooling set-up.
   also needs the form's buttons to start no further left than the text in its fields, which is why Save is inset.
 - **32. Every finding upheld or left open in the two restyle reviews and the third audit is fixed, and F20 of the
   correctness report stays declined.** F2, F3 and F19 of the correctness report were reproduced in the browser first.
+- **33. The user, 2026-12-29: Pressing a contact's email or phone number copies it to the clipboard.** The browser
+  copies it during the press, because Safari allows it at no other time, and a message says what was copied.
+  - Browsers offer the clipboard only over HTTPS or on the same machine, and the page cannot tell when a copy failed, so
+    the deployment must use HTTPS.
 
 ## Findings
 
