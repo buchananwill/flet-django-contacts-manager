@@ -9,8 +9,9 @@ record_of: [../contacts/contacts-tracer-bullet-decisions.md]
 
 # Foundation: Session 1 Journal
 
-**This is the head of the thread**, the arc's first session. Decisions start at 1 and findings at F1, cited project-wide
-as FND.D1 and FND.F1.
+**Superseded as head by [session 2](foundation-journal-02.md),** closed at the close of session 1 on 2026-12-29 with
+decision 28 and finding F10. This was the arc's first session. Decisions start at 1 and findings at F1, cited
+project-wide as FND.D1 and FND.F1.
 
 ## Reading order for a fresh context
 
